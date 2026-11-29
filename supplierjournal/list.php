@@ -46,12 +46,13 @@ $arrayfields = array(
 );
 $eventLabels = array(
 	'create' => $langs->trans('DynamicPricesSupplierCreated'),
+	'initial' => $langs->trans('DynamicPricesSupplierInitial'),
 	'increase' => $langs->trans('DynamicPricesSupplierIncrease'),
 	'decrease' => $langs->trans('DynamicPricesSupplierDecrease'),
 	'change' => $langs->trans('DynamicPricesSupplierChanged'),
 	'delete' => $langs->trans('DynamicPricesSupplierDeleted'),
 );
-$eventBadges = array('create' => 'info', 'increase' => 'warning', 'decrease' => 'success', 'change' => 'info', 'delete' => 'danger');
+$eventBadges = array('create' => 'info', 'initial' => 'info', 'increase' => 'warning', 'decrease' => 'success', 'change' => 'info', 'delete' => 'danger');
 $originLabels = array(
 	'dolibarr' => $langs->trans('DynamicPricesSupplierNativeTrigger'),
 	'api' => $langs->trans('DynamicPricesSupplierApi'),

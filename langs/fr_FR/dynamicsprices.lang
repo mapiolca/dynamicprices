@@ -302,3 +302,4 @@ DynamicPricesSupplierNativeTrigger=Événement Dolibarr
 DynamicPricesSupplierNativeLog=Historique Dolibarr
 DynamicPricesSupplierScan=Rattrapage · origine inconnue
 DynamicPricesSupplierApi=API Dolibarr
+DynamicPricesSupplierInitial=Premier tarif observé

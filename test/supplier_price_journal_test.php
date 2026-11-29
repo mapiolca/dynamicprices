@@ -262,6 +262,19 @@ same('change', $visible(3)[1]['event_type'], 'Direction is unavailable across cu
 same(100.0, DynamicPricesSupplierJournal::unitPrice(DynamicPricesSupplierJournal::decodeSnapshot($visible(3)[1]['new_snapshot'])), 'Unit price uses original currency and quantity');
 same(0, $observe(1, 3), 'Multicurrency observation is idempotent');
 
+// Native purchase form: add_fournisseur inserts an empty row, then update_buyprice
+// emits MODIFY before recording the first core log. The previous value is unknown.
+$pdo->beginTransaction();
+$pdo->exec("INSERT INTO $native VALUES (5, 1, 42, 7, 0, 1, NULL, NULL)");
+$pdo->exec("UPDATE $native SET price = 14 WHERE rowid = 5");
+$product->product_fourn_price_id = 5;
+$trigger->runTrigger('PRODUCT_BUYPRICE_MODIFY', $product, $user, $langs, $conf);
+$coreLog(6, 14, 5);
+$pdo->commit();
+same(0, $observe(1, 5), 'The first native log does not duplicate the first observation');
+same(array('initial'), array_column($visible(5), 'event_type'), 'Native form creates a visible first observation');
+same(null, $visible(5)[0]['old_snapshot'], 'Missing before-image does not become an artificial zero');
+
 $cron = new Cron_SupplierJournal($db);
 $pdo->exec("UPDATE $native SET price = 13 WHERE rowid = 4");
 $pdo->exec("UPDATE $native SET price = 999 WHERE rowid = 2");

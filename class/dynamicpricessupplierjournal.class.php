@@ -140,7 +140,9 @@ class DynamicPricesSupplierJournal
 		if (!$exists) {
 			$type = 'delete';
 		} elseif (!$tracked && $old === null && $operation !== 'create') {
-			$type = 'baseline';
+			// The native purchase form inserts an empty tariff and then emits
+			// MODIFY. The same trigger can update an older tariff without history.
+			$type = $operation === 'modify' ? 'initial' : 'baseline';
 		} elseif ($current !== null && $old !== $current) {
 			$type = self::eventType($old, $current);
 		} elseif (!$tracked) {

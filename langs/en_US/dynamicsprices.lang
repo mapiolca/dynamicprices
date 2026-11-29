@@ -300,3 +300,4 @@ DynamicPricesSupplierNativeTrigger=Dolibarr event
 DynamicPricesSupplierNativeLog=Dolibarr history
 DynamicPricesSupplierScan=Reconciliation · origin unknown
 DynamicPricesSupplierApi=Dolibarr API
+DynamicPricesSupplierInitial=First observed tariff
