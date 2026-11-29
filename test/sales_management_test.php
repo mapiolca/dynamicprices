@@ -57,6 +57,7 @@ class User {
 class Translate {
 	public function load($s) {}
 	public function trans($s, ...$args) { return $s; }
+	public function transnoentities($s) { return $s; }
 }
 class CommonObject {}
 class Product extends CommonObject {

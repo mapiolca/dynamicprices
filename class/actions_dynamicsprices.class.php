@@ -364,7 +364,7 @@ class ActionsDynamicsPrices extends CommonHookActions
 			$reason = $langs->trans('DynamicPricesSalesSharedReadOnly');
 		}
 		$icon = img_picto($reason, $state['managed'] ? 'switch_on' : 'switch_off');
-		$html = $asRow ? '<tr class="oddeven"><td>'.$title.'</td><td>' : '<div class="inline-block marginbottomonly">';
+		$html = $asRow ? '<tr class="oddeven"><td>'.$title.'</td><td>' : '<div class="inline-block marginbottomonly" data-dynamicsprices-sales-management>';
 		if ($canChange) {
 			$html .= '<form class="inline-block" method="POST" action="'.DOL_URL_ROOT.'/product/price.php">';
 			$html .= '<input type="hidden" name="token" value="'.newToken().'">';
@@ -379,6 +379,26 @@ class ActionsDynamicsPrices extends CommonHookActions
 		}
 		$html .= ' <span class="opacitymedium">'.dol_escape_htmltag($reason).'</span>';
 		$html .= $asRow ? '</td></tr>' : '</div>';
+		if (!$asRow) {
+			// The native view has no hook between the VAT row and the selling prices.
+			// Keep the original form usable if JavaScript or the expected layout is absent.
+			$vatLabel = json_encode($langs->transnoentities('DefaultTaxRate'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+			$html .= '<script>
+				(() => {
+					const control = document.currentScript.previousElementSibling;
+					const fields = document.querySelectorAll(".fichecenter > .underbanner + table.tableforfield");
+					if (!control || fields.length !== 1 || fields[0].closest("form")) return;
+					const vatRow = Array.from(fields[0].rows).find(row => row.cells[0]?.textContent.trim() === '.$vatLabel.');
+					if (!vatRow) return;
+					const row = document.createElement("tr");
+					const cell = row.insertCell();
+					cell.colSpan = Array.from(vatRow.cells).reduce((count, item) => count + item.colSpan, 0);
+					vatRow.after(row);
+					cell.append(control);
+					control.classList.remove("marginbottomonly");
+				})();
+			</script>';
+		}
 		return $html;
 	}
 
