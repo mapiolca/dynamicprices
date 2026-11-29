@@ -407,6 +407,20 @@ class modDynamicsPrices extends DolibarrModules
 			      'test' => 'isModEnabled("dynamicsprices")',
 			      'priority' => 50,
 			  ),
+			1 => array(
+				'label' => 'DynamicPricesSupplierJournalCron:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_supplierjournal.class.php',
+				'objectname' => 'Cron_SupplierJournal',
+				'method' => 'reconcile',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesSupplierJournalCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 50,
+			),
 		);
 		/* END MODULEBUILDER CRON */
 		// Example: $this->cronjobs=array(
@@ -454,6 +468,11 @@ class modDynamicsPrices extends DolibarrModules
 		$this->rights[$r][1] = 'DynamicPricesCostOverride';
 		$this->rights[$r][4] = 'cost';
 		$this->rights[$r][5] = 'override';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSupplierJournalRead';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'read';
 		/* END MODULEBUILDER PERMISSIONS */
 
 
@@ -480,6 +499,22 @@ class modDynamicsPrices extends DolibarrModules
 		);
 		*/
 		/* END MODULEBUILDER TOPMENU */
+
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=products',
+			'type' => 'left',
+			'titre' => 'DynamicPricesSupplierJournal',
+			'mainmenu' => 'products',
+			'leftmenu' => 'dynamicsprices_supplierjournal',
+			'url' => '/dynamicsprices/supplierjournal/list.php',
+			'langs' => 'dynamicsprices@dynamicsprices',
+			'position' => 1090,
+			'enabled' => 'isModEnabled("dynamicsprices")',
+			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && ($user->hasRight("produit", "lire") || $user->hasRight("service", "lire"))',
+			'target' => '',
+			'user' => 0,
+		);
+
 
 		/* BEGIN MODULEBUILDER LEFTMENU MYOBJECT */
 		/*
@@ -780,8 +815,8 @@ class modDynamicsPrices extends DolibarrModules
 	 * Keep already configured cron jobs when the module is activated from another entity.
 	 *
 	 * Dolibarr core checks existing cron jobs with the current entity only. DynamicPrices
-	 * has a single functional scheduled job, so a job already present in any entity must
-	 * be reused instead of creating another copy during a Multicompany activation.
+	 * has one historical global recalculation job. Supplier journal reconciliation
+	 * is scoped to the current entity and must be installed in each entity.
 	 *
 	 * @return void
 	 */
@@ -793,7 +828,8 @@ class modDynamicsPrices extends DolibarrModules
 
 		$moduleName = empty($this->rights_class) ? strtolower($this->name) : $this->rights_class;
 		foreach ($this->cronjobs as $key => $cronjob) {
-			if (!is_array($cronjob) || !$this->doesCronjobAlreadyExistAcrossEntities($cronjob, $moduleName)) {
+			if (!is_array($cronjob) || ($cronjob['method'] ?? '') !== 'updatePrices'
+				|| !$this->doesCronjobAlreadyExistAcrossEntities($cronjob, $moduleName)) {
 				continue;
 			}
 
