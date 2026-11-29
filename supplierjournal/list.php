@@ -112,9 +112,15 @@ if (!$readProducts || !$readServices) {
 if (!$user->hasRight('societe', 'client', 'voir')) {
 	$where .= ' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'societe_commerciaux AS sc WHERE sc.fk_soc = s.rowid AND sc.fk_user = '.((int) $user->id).')';
 }
-$where .= natural_search('p.ref', $searchProduct);
-$where .= natural_search('s.nom', $searchSupplier);
-$where .= natural_search('u.login', $searchAuthor);
+if (trim($searchProduct) !== '') {
+	$where .= natural_search('p.ref', $searchProduct);
+}
+if (trim($searchSupplier) !== '') {
+	$where .= natural_search('s.nom', $searchSupplier);
+}
+if (trim($searchAuthor) !== '') {
+	$where .= natural_search('u.login', $searchAuthor);
+}
 if (isset($eventLabels[$searchType])) {
 	$where .= " AND j.event_type = '".$db->escape($searchType)."'";
 }
