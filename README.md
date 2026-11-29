@@ -161,6 +161,8 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 
 ## Documentation technique
 
+- [Issue 35 — lot A](docs/ISSUE_35_LOT_A_VALIDATION.md) : interrupteur Prix de vente, préférence par entité, verrou PriceList, installation et preuves de test du patch en développement. La validation par seuil reste au lot C.
+- [Issue 35 — surveillance tarifaire](docs/ISSUE_35_PRICE_MONITORING.md) : audit préalable, contrats core/PriceList, architecture proposée et lots de réalisation ; fonctionnalité en préparation.
 - `docs/technical-audit-dynamic-cost.md` : audit initial.
 - `docs/ARCHITECTURE_DYNAMIC_COST.md` : architecture du prix de revient DynamicPrices.
 - `docs/MIGRATION_DYNAMIC_COST.md` : procédure de migration.

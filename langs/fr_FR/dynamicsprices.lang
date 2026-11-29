@@ -266,3 +266,17 @@ LMDB_KitCostFallbackToCostPriceWarning = Le composant %s n'a pas de prix d'achat
 LMDB_KitCostFallbackToPmpWarning = Le composant %s n'a ni prix d'achat fournisseur ni prix de revient. Le PMP est utilisé pour calculer le coût du kit %s.
 LMDB_KitCostMissingAllPricesError = Le composant %s n'a ni prix d'achat fournisseur, ni prix de revient, ni PMP. Le calcul du coût du kit %s est abandonné.
 LMDB_KitDynamicCostMissingError = Le composant %s ne possède pas de prix de revient DynamicPrices valide. Le calcul du kit %s est abandonné.
+
+# Issue 35 - Sales management (lot A)
+DynamicPricesSalesManagedLabel=Prix de vente géré par DynamicPrices
+DynamicPricesSalesEnabled=Gestion activée dans cette entité.
+DynamicPricesSalesDisabled=Gestion désactivée : les prix de vente sont conservés ; les achats et les coûts restent suivis.
+DynamicPricesSalesUnavailable=Gestion indisponible : vérifier la mise à jour du module et l’accès au produit.
+DynamicPricesSalesLockedPriceList=Gestion verrouillée : un tarif de vente PriceList existe pour ce produit dans le catalogue accessible. Le choix précédent est conservé.
+DynamicPricesSalesPriceListUnavailable=Gestion verrouillée : le contrat PriceList est incompatible ou sa lecture a échoué.
+DynamicPricesSalesPriceListNotRequired=PriceList est désactivé : aucun verrou PriceList nécessaire.
+DynamicPricesSalesPriceListContract=Contrat PriceList vérifié : tarifs présents sans statut ni période de validité.
+DynamicPricesSalesSaveFailed=La gestion du prix de vente n’a pas pu être enregistrée ou recalculée. Le choix précédent est conservé.
+DynamicPricesSalesSharedReadOnly=Le catalogue partagé ne peut pas être modifié depuis cette entité selon les règles de partage configurées.
+DynamicPricesSalesReactivationNoCost=Réactivation impossible : aucun coût actuel exploitable ne peut être calculé. Le choix précédent est conservé.
+DynamicPricesSalesPriceListGuard=Verrou PriceList des prix de vente

@@ -46,6 +46,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once '../lib/dynamicsprices.lib.php';
 require_once '../core/modules/modDynamicsPrices.class.php';
 require_once __DIR__.'/../class/dynamicpricescostservice.class.php';
+require_once __DIR__.'/../class/dynamicpricessalesmanagement.class.php';
 
 /**
  * @var Conf $conf
@@ -66,8 +67,17 @@ $isDolibarrSupported = $dolibarrVersion !== '' && version_compare($dolibarrVersi
 $isPhpSupported = version_compare(PHP_VERSION, '8.0.0', '>=');
 $costService = new DynamicPricesCostService($db);
 $priceListAvailability = $costService->getPriceListAvailability();
+$salesManagement = new DynamicPricesSalesManagement($db);
+$salesPriceListAvailability = $salesManagement->getPriceListAvailability();
 
 $features = array(
+	array(
+		'label' => 'DynamicPricesSalesPriceListGuard',
+		'min_dolibarr' => '20.0.0',
+		'min_php' => '8.0.0',
+		'available' => $isDolibarrSupported && $isPhpSupported && $salesPriceListAvailability['available'],
+		'reason' => $salesPriceListAvailability['reason'],
+	),
 	array(
 		'label' => 'DynamicPricesCostLineSourcePriceList',
 		'min_dolibarr' => '20.0.0',

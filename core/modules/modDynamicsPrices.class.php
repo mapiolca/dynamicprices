@@ -124,6 +124,7 @@ class modDynamicsPrices extends DolibarrModules
 				'data' => array(
 					'ordersuppliercard',
 					'pricesuppliercard',
+					'productpricecard',
 				),
 				'entity' => '0',
 			),

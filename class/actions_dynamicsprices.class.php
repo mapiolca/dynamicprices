@@ -29,6 +29,12 @@ class ActionsDynamicsPrices extends CommonHookActions
 {
 	/** @var DoliDB */
 	public $db;
+	/** @var string */
+	public $error = '';
+	/** @var string[] */
+	public $errors = array();
+	/** @var string[] */
+	public $warnings = array();
 
 	/**
 	 * Constructor.
@@ -51,6 +57,13 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function doActions($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard') && $action === 'dynamicsprices_set_sales_management') {
+			$result = $this->doSalesManagementAction($object);
+			if ($result < 0) {
+				$action = '';
+			}
+			return $result;
+		}
 		dol_syslog(__METHOD__.' - Start doActions with action='.$action, LOG_DEBUG);
 		dol_syslog(__METHOD__.' - WARNING trace: entering doActions', LOG_WARNING);
 
@@ -192,6 +205,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function formObjectOptions($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard')) {
+			$this->resprints = ($this->resprints ?? '').$this->renderSalesManagement($object, true);
+			return 0;
+		}
 		if (!$this->isProductCostContext($parameters)) {
 			return 0;
 		}
@@ -227,6 +244,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function addMoreActionsButtons($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard')) {
+			print $this->renderSalesManagement($object, false);
+			return 0;
+		}
 		if (!$this->isProductCostContext($parameters)) {
 			return 0;
 		}
@@ -253,6 +274,88 @@ class ActionsDynamicsPrices extends CommonHookActions
 		print $this->renderProductCostBlock(is_object($product) ? $product : $object, $record, false);
 
 		return 0;
+	}
+
+	/**
+	 * Execute the explicit sales-management POST. main.inc.php also checks CSRF.
+	 *
+	 * @param CommonObject $object Current product
+	 * @return int
+	 */
+	private function doSalesManagementAction($object)
+	{
+		global $langs, $user;
+		$langs->load('dynamicsprices@dynamicsprices');
+		if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'write')) {
+			accessforbidden();
+		}
+		$token = GETPOST('token', 'alphanohtml');
+		$managed = GETPOST('managed', 'alpha');
+		if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || $token === ''
+			|| !isset($_SESSION['token']) || !is_string($_SESSION['token']) || !hash_equals($_SESSION['token'], $token)) {
+			accessforbidden($langs->trans('ErrorBadToken'));
+		}
+		if (!in_array($managed, array('0', '1'), true) || !($object instanceof Product) || (int) $object->id <= 0) {
+			accessforbidden();
+		}
+		require_once __DIR__.'/dynamicpricessalesmanagement.class.php';
+		$management = new DynamicPricesSalesManagement($this->db);
+		if ($management->setManaged((int) $object->id, $managed === '1', $user) < 0) {
+			setEventMessages($langs->trans($management->error), null, 'errors');
+			return -1;
+		}
+		setEventMessages($langs->trans('RecordSaved'), null, 'mesgs');
+		header('Location: '.DOL_URL_ROOT.'/product/price.php?id='.((int) $object->id));
+		exit;
+	}
+
+	/**
+	 * Native switch pictograms and a standard POST form; no parallel AJAX field writer.
+	 * Editing a native price shows a read-only row instead of nesting another form.
+	 *
+	 * @param CommonObject $product Current product
+	 * @param bool $asRow Render inside the native edit form
+	 * @return string
+	 */
+	private function renderSalesManagement($product, $asRow)
+	{
+		global $langs, $user;
+		if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !($product instanceof Product)
+			|| (!$user->hasRight('dynamicsprices', 'cost', 'read') && !$user->hasRight('dynamicsprices', 'cost', 'write'))) {
+			return '';
+		}
+		$nativePermission = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
+		if (!checkUserAccessToObject($user, array($nativePermission), $product, 'product&product')) {
+			return '';
+		}
+		$langs->load('dynamicsprices@dynamicsprices');
+		require_once __DIR__.'/dynamicpricessalesmanagement.class.php';
+		$management = new DynamicPricesSalesManagement($this->db);
+		$state = $management->getState($product);
+		$canChange = !$asRow && !$state['locked'] && $user->hasRight('dynamicsprices', 'cost', 'write')
+			&& $user->hasRight($nativePermission, 'creer') && dynamicsprices_can_update_shared_selling_prices('sales_management_ui');
+		$title = $langs->trans('DynamicPricesSalesManagedLabel');
+		$reason = $langs->trans($state['reason']);
+		if (!$state['locked'] && !dynamicsprices_can_update_shared_selling_prices('sales_management_ui')) {
+			$reason = $langs->trans('DynamicPricesSalesSharedReadOnly');
+		}
+		$icon = img_picto($reason, $state['managed'] ? 'switch_on' : 'switch_off');
+		$html = $asRow ? '<tr class="oddeven"><td>'.$title.'</td><td>' : '<div class="inline-block marginbottomonly">';
+		if ($canChange) {
+			$html .= '<form class="inline-block" method="POST" action="'.DOL_URL_ROOT.'/product/price.php">';
+			$html .= '<input type="hidden" name="token" value="'.newToken().'">';
+			$html .= '<input type="hidden" name="id" value="'.((int) $product->id).'">';
+			$html .= '<input type="hidden" name="action" value="dynamicsprices_set_sales_management">';
+			$html .= '<input type="hidden" name="managed" value="'.($state['managed'] ? '0' : '1').'">';
+			$html .= '<button type="submit" class="noborder centpercent" role="switch" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
+			$html .= $icon.' '.$title.'</button></form>';
+		} else {
+			$html .= '<span role="switch" aria-disabled="true" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
+			$html .= $icon.($asRow ? '' : ' '.$title).'</span>';
+		}
+		$html .= ' <span class="opacitymedium">'.dol_escape_htmltag($reason).'</span>';
+		$html .= $asRow ? '</td></tr>' : '</div>';
+		return $html;
 	}
 
 	/**
