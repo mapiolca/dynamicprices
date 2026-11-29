@@ -360,24 +360,29 @@ class ActionsDynamicsPrices extends CommonHookActions
 			&& $user->hasRight($nativePermission, 'creer') && dynamicsprices_can_update_shared_selling_prices('sales_management_ui');
 		$title = $langs->trans('DynamicPricesSalesManagedLabel');
 		$reason = $langs->trans($state['reason']);
+		$showReason = !$state['managed'];
 		if (!$state['locked'] && !dynamicsprices_can_update_shared_selling_prices('sales_management_ui')) {
 			$reason = $langs->trans('DynamicPricesSalesSharedReadOnly');
+			$showReason = true;
 		}
 		$icon = img_picto($reason, $state['managed'] ? 'switch_on' : 'switch_off');
-		$html = $asRow ? '<tr class="oddeven"><td>'.$title.'</td><td>' : '<div class="inline-block marginbottomonly" data-dynamicsprices-sales-management>';
+		$label = '<span data-dynamicsprices-sales-label>'.dol_escape_htmltag($title).'</span>';
+		$html = $asRow ? '<tr><td class="titlefield">'.$label.'</td><td>' : '<div class="inline-block marginbottomonly" data-dynamicsprices-sales-management>'.$label.' ';
 		if ($canChange) {
 			$html .= '<form class="inline-block" method="POST" action="'.DOL_URL_ROOT.'/product/price.php">';
 			$html .= '<input type="hidden" name="token" value="'.newToken().'">';
 			$html .= '<input type="hidden" name="id" value="'.((int) $product->id).'">';
 			$html .= '<input type="hidden" name="action" value="dynamicsprices_set_sales_management">';
 			$html .= '<input type="hidden" name="managed" value="'.($state['managed'] ? '0' : '1').'">';
-			$html .= '<button type="submit" class="noborder centpercent" role="switch" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
-			$html .= $icon.' '.$title.'</button></form>';
+			$html .= '<button type="submit" class="bordertransp nopadding cursorpointer valignmiddle" role="switch" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
+			$html .= $icon.'</button></form>';
 		} else {
 			$html .= '<span role="switch" aria-disabled="true" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
-			$html .= $icon.($asRow ? '' : ' '.$title).'</span>';
+			$html .= $icon.'</span>';
 		}
-		$html .= ' <span class="opacitymedium">'.dol_escape_htmltag($reason).'</span>';
+		if ($showReason) {
+			$html .= ' <span class="opacitymedium">'.dol_escape_htmltag($reason).'</span>';
+		}
 		$html .= $asRow ? '</td></tr>' : '</div>';
 		if (!$asRow) {
 			// The native view has no hook between the VAT row and the selling prices.
@@ -389,12 +394,16 @@ class ActionsDynamicsPrices extends CommonHookActions
 					const fields = document.querySelectorAll(".fichecenter > .underbanner + table.tableforfield");
 					if (!control || fields.length !== 1 || fields[0].closest("form")) return;
 					const vatRow = Array.from(fields[0].rows).find(row => row.cells[0]?.textContent.trim() === '.$vatLabel.');
-					if (!vatRow) return;
+					const label = control.querySelector("[data-dynamicsprices-sales-label]");
+					if (!vatRow || !label) return;
 					const row = document.createElement("tr");
-					const cell = row.insertCell();
-					cell.colSpan = Array.from(vatRow.cells).reduce((count, item) => count + item.colSpan, 0);
+					const labelCell = row.insertCell();
+					labelCell.className = vatRow.cells[0].className;
+					labelCell.append(label);
+					const valueCell = row.insertCell();
+					valueCell.colSpan = Array.from(vatRow.cells).slice(1).reduce((count, item) => count + item.colSpan, 0);
 					vatRow.after(row);
-					cell.append(control);
+					valueCell.append(control);
 					control.classList.remove("marginbottomonly");
 				})();
 			</script>';
