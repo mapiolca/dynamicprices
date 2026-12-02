@@ -35,6 +35,7 @@ function isModEnabled($m) { global $modules; return $modules[$m] ?? false; }
 function getEntity($e) { global $scopes, $conf; return $scopes[$e] ?? (string) $conf->entity; }
 function getDolGlobalInt($k, $d = 0) { global $globals; return (int) ($globals[$k] ?? $d); }
 function getDolGlobalString($k, $d = '') { global $globals; return (string) ($globals[$k] ?? $d); }
+function dol_strlen($value) { return strlen($value); }
 function dol_now() { return 1795852800; }
 function dol_syslog($s, $level = 0) { global $logs; $logs[] = $s; }
 function dol_include_once($s) { return 1; }
@@ -70,6 +71,7 @@ class Product extends CommonObject {
 	public $array_options = array('options_lmdb_commercial_category' => 'GENERAL');
 	public $ref = 'P';
 	public $cost_price = 777;
+	public $error = '';
 	private $db;
 	public function __construct($db) { $this->db = $db; }
 	public function fetch($id) {
@@ -79,6 +81,10 @@ class Product extends CommonObject {
 		return 1;
 	}
 	public function fetch_optionals() { return 1; }
+	public function updatePrice($price, $base, $user, $vat, $minimum, $level, ...$options) {
+		$row = array($this->id, $level, $price, $minimum, $price * (1 + $vat / 100), $minimum * (1 + $vat / 100), $vat);
+		return $this->db->query('INSERT INTO '.MAIN_DB_PREFIX.'product_price (fk_product, price_level, price, price_min, price_ttc, price_min_ttc, tva_tx) VALUES ('.implode(',', $row).')') ? 1 : -1;
+	}
 }
 class DolibarrApi { public $request_data = array(); }
 class DoliDB {}
@@ -91,10 +97,12 @@ class SalesDb extends DoliDB {
 	public $preferences = array();
 	public $tariffs = array();
 	public $prices = array();
+	public $proposals = array();
 	public $costs = array();
 	public $costLogs = array();
 	public $components = array();
 	public $supplierPrice = 80.0;
+	public $lastObservation = 0;
 	public $rules = array(array('pricelevel' => 1, 'minrate' => 5, 'targetrate' => 25));
 	public $schema = array('rowid', 'entity', 'fk_product', 'from_qty', 'price', 'tx_discount');
 	public $failContains = '';
@@ -104,9 +112,10 @@ class SalesDb extends DoliDB {
 	public $queries = array();
 	private $depth = 0;
 	private $initial = array();
+	private $savepoints = array();
 	public function begin() {
 		if ($this->failBegin) { return 0; }
-		if ($this->depth++ === 0) { $this->initial = array($this->preferences, $this->prices, $this->costs, $this->costLogs); }
+		if ($this->depth++ === 0) { $this->initial = array($this->preferences, $this->prices, $this->costs, $this->costLogs, $this->proposals); }
 		return 1;
 	}
 	public function commit() {
@@ -115,7 +124,7 @@ class SalesDb extends DoliDB {
 		return 1;
 	}
 	public function rollback() {
-		if ($this->depth <= 1 && $this->initial) { list($this->preferences, $this->prices, $this->costs, $this->costLogs) = $this->initial; }
+		if ($this->depth <= 1 && $this->initial) { list($this->preferences, $this->prices, $this->costs, $this->costLogs, $this->proposals) = $this->initial; }
 		$this->depth = max(0, $this->depth - 1);
 		return 1;
 	}
@@ -136,6 +145,16 @@ class SalesDb extends DoliDB {
 		$id = (int) ($m[1] ?? 10);
 		preg_match('/(?:\b|\.)entity = (\d+)/', $sql, $m);
 		$entity = (int) ($m[1] ?? 1);
+		if (preg_match('/^(SAVEPOINT|ROLLBACK TO SAVEPOINT|RELEASE SAVEPOINT) (dp_sales_[0-9]+)$/', $sql, $point)) {
+			if ($point[1] === 'SAVEPOINT') {
+				$this->savepoints[$point[2]] = array($this->prices, $this->proposals);
+			} elseif ($point[1] === 'ROLLBACK TO SAVEPOINT' && isset($this->savepoints[$point[2]])) {
+				list($this->prices, $this->proposals) = $this->savepoints[$point[2]];
+			} elseif ($point[1] === 'RELEASE SAVEPOINT') {
+				unset($this->savepoints[$point[2]]);
+			}
+			return true;
+		}
 		if (strpos($sql, 'INSERT INTO ') === 0) {
 			preg_match('/INSERT INTO (\w+)\s*\(([^)]+)\)\s*VALUES\s*\((.*?)\)(?: ON DUPLICATE|$)/s', $sql, $m);
 			if (!$m) { throw new RuntimeException('Cannot parse insert: '.$sql); }
@@ -145,9 +164,30 @@ class SalesDb extends DoliDB {
 			if (strpos($m[1], 'dynamicprices_sales_management') !== false) { $this->preferences[$key] = (int) $row['managed']; }
 			elseif (strpos($m[1], 'dynamicprices_product_cost_log') !== false) { $this->costLogs[] = $row; }
 			elseif (strpos($m[1], 'dynamicprices_product_cost') !== false) { $row['rowid'] = 50; $this->costs[$key] = $row; }
-			elseif (substr($m[1], -13) === 'product_price') { $this->prices[] = $row; }
+			elseif (str_ends_with($m[1], 'dynamicprices_sale_proposal')) {
+				if (!isset($this->proposals[$row['fingerprint']])) {
+					$row['rowid'] = count($this->proposals) + 1;
+					$this->proposals[$row['fingerprint']] = $row;
+				}
+			}
+			elseif (substr($m[1], -13) === 'product_price') { $row['rowid'] = count($this->prices) + 1; $this->prices[] = $row; }
 			else { throw new RuntimeException('Unexpected write: '.$sql); }
 			return true;
+		}
+		if (strpos($sql, MAIN_DB_PREFIX.'dynamicprices_sale_proposal') !== false) {
+			if (str_starts_with($sql, 'UPDATE')) {
+				preg_match("/SET status = '([^']+)'/", $sql, $status);
+				preg_match("/fingerprint <> '([^']+)'/", $sql, $except);
+				foreach ($this->proposals as $key => &$proposal) {
+					if ((int) $proposal['entity'] === $entity && $proposal['status'] === 'pending'
+						&& (($status[1] === 'obsolete' && !str_contains($sql, 'rowid = ') && (int) $proposal['fk_product'] === $id && $key !== ($except[1] ?? ''))
+							|| (str_contains($sql, 'rowid = ') && (int) $proposal['rowid'] === $id))) {
+						$proposal['status'] = $status[1];
+					}
+				}
+				return true;
+			}
+			return $this->rows(array_values(array_filter($this->proposals, static fn ($p) => (int) $p['rowid'] === $id && (int) $p['entity'] === $entity)));
 		}
 		if (strpos($sql, 'SHOW COLUMNS') === 0) {
 			$columns = strpos($sql, 'pricelist') !== false ? $this->schema : array('code_commercial_category', 'entity');
@@ -164,6 +204,7 @@ class SalesDb extends DoliDB {
 			}
 			return $this->rows(array());
 		}
+		if (strpos($sql, 'dynamicprices_supplier_price_log') !== false) { return $this->rows(array(array('last_observation' => $this->lastObservation))); }
 		if (strpos($sql, 'dynamicprices_product_cost') !== false) { return $this->rows(isset($this->costs[$entity.':'.$id]) ? array($this->costs[$entity.':'.$id]) : array()); }
 		if (strpos($sql, 'product_association') !== false) {
 			$rows = $this->components[$id] ?? array();
@@ -416,4 +457,88 @@ foreach (array('hook_enable', 'hook_disable') as $hookCase) {
 	expect($exit === 0 && $stderr === '' && is_array($result), 'Successful hook exits cleanly: '.$stderr.$output);
 	expect($result['preference'] === ($hookCase === 'hook_enable' ? 1 : 0) && $result['prices'] === ($hookCase === 'hook_enable' ? 1 : 0), 'Valid token permits only requested mutation');
 }
+
+// Lot C: rules, proposal identity, decisions and conflict handling.
+function setSalesMode($mode, array $thresholds = array()) {
+	global $globals;
+	$globals[DynamicPricesSalesPolicy::SETTING] = json_encode(array_replace(DynamicPricesSalesPolicy::DEFAULTS, array('mode' => $mode), $thresholds));
+}
+function proposalStatus($db) {
+	$records = array_values($db->proposals);
+	return $records[0]['status'] ?? '';
+}
+function seedPrice($db, $price) {
+	$db->prices[] = array('rowid' => 1, 'fk_product' => 10, 'price_level' => 1,
+		'price' => $price, 'price_min' => 84, 'price_ttc' => $price * 1.2, 'price_min_ttc' => 100.8, 'tva_tx' => 20);
+}
+$p = resetSales();
+setSalesMode('automatic');
+expect(publish($p) === 1 && proposalStatus($db) === 'signalled', 'Automatic mode publishes with a signal');
+$p = resetSales();
+setSalesMode('supervised');
+expect(publish($p) === 1 && proposalStatus($db) === 'attention', 'Supervised mode publishes with a separate in-app alert');
+$p = resetSales();
+seedPrice($db, 99);
+setSalesMode('approval');
+expect(publish($p) === 1 && !$db->proposals, 'A change below both thresholds is published');
+
+foreach (array('approve', 'reject', 'source', 'policy', 'price', 'pricelist', 'purchase') as $case) {
+	$p = resetSales();
+	setSalesMode('approval');
+	$workflow = new DynamicPricesSalesApproval($db);
+	expect(publish($p) === 0 && !$db->prices && proposalStatus($db) === 'pending', 'Pending proposal preserves published price: '.$case);
+	expect(publish($p) === 0 && count($db->proposals) === 1, 'Repeated pending calculation is idempotent');
+	if ($case === 'source') { $db->supplierPrice = 83; }
+	if ($case === 'purchase') { $db->lastObservation = 2; }
+	if ($case === 'price') { seedPrice($db, 80); }
+	if ($case === 'policy') { setSalesMode('approval', array('revision' => str_repeat('a', 32))); }
+	if ($case === 'pricelist') { $modules['pricelist'] = true; $db->tariffs[] = tariff(); }
+	$user->denied[] = 'dynamicsprices/supplierjournal/approve';
+	expect($workflow->decide(1, $p, $user, 1, true, '') === 0 && proposalStatus($db) === 'pending', 'Decision permission is required');
+	$user->denied = array();
+	expect($workflow->decide(1, $p, $user, 2, true, '') === 0, 'Cross-entity decisions are refused');
+	if ($case === 'approve') {
+		expect($workflow->decide(1, $p, $user, 1, true, '') === 1 && proposalStatus($db) === 'approved' && count($db->prices) === 1, 'Approval publishes exactly once');
+		expect($workflow->decide(1, $p, $user, 1, true, '') === 0 && count($db->prices) === 1, 'Replay of approval is neutral');
+	} elseif ($case === 'reject') {
+		expect($workflow->decide(1, $p, $user, 1, false, '') === 0 && proposalStatus($db) === 'pending', 'Rejection requires a reason');
+		expect($workflow->decide(1, $p, $user, 1, false, 'Outdated campaign') === 1 && proposalStatus($db) === 'rejected' && !$db->prices, 'Rejection preserves selling price');
+		expect(publish($p) === 0 && count($db->proposals) === 1 && proposalStatus($db) === 'rejected', 'Identical rejected proposal never reopens');
+	} else {
+		$before = count($db->prices);
+		expect($workflow->decide(1, $p, $user, 1, true, '') === 2 && proposalStatus($db) === 'obsolete' && count($db->prices) === $before, 'Stale proposal never publishes: '.$case);
+	}
+}
+$p = resetSales();
+setSalesMode('approval');
+$db->products[20] = array('entity' => 1, 'type' => 0);
+$db->components[10] = array(array('fk_product' => 20, 'fk_product_fils' => 20, 'qty' => 2, 'ref' => 'COMP'));
+$db->prices[] = array('fk_product' => 20, 'price_level' => 1, 'price' => 50, 'price_min' => 40, 'price_ttc' => 60, 'price_min_ttc' => 48);
+expect(publish($p, true) === 0 && proposalStatus($db) === 'pending' && count($db->prices) === 1, 'Kits use the same policy');
+$db->prices[0]['price'] = 51;
+expect((new DynamicPricesSalesApproval($db))->decide(1, $p, $user, 1, true, '') === 2, 'A changed component price invalidates the kit proposal');
+$p = resetSales();
+setSalesMode('approval');
+expect(update_customer_prices_from_suppliers($db, $user, $langs, $conf, 10) === 0 && !$db->prices && $db->costs, 'Pending sales do not prevent recalculating costs');
+
+$policy = DynamicPricesSalesPolicy::DEFAULTS;
+$policy['mode'] = 'approval';
+$relative = static fn ($from, $to) => array(1 => array('before' => array('price' => $from), 'after' => array('price' => $to)));
+expect(DynamicPricesSalesPolicy::decision($policy, $relative(100.0, 115.0)) === 'pending', 'Exact increase threshold blocks');
+expect(DynamicPricesSalesPolicy::decision($policy, $relative(100.0, 85.0)) === 'pending', 'Exact decrease threshold blocks');
+expect(DynamicPricesSalesPolicy::decision($policy, $relative(0.0, 1.0)) === 'pending', 'Zero baseline requires approval');
+expect(DynamicPricesSalesPolicy::decision($policy, $relative(0.0, 0.0)) === 'publish', 'Zero to zero is not a variation');
+expect(DynamicPricesSalesPolicy::signalsPurchase($policy, 100.0, 105.0) && !DynamicPricesSalesPolicy::signalsPurchase($policy, 100.0, 101.0), 'Purchase reporting uses the signal threshold');
+expect(DynamicPricesSalesPolicy::validate(array_replace($policy, array('approval_down' => -1))) === null, 'Invalid thresholds fail closed');
+$p = resetSales();
+$db->failContains = 'VALUES (10,2,100';
+$db->begin();
+expect(dynamicsprices_update_prices_from_base($db, $user, $p, 80, array(
+	1 => array('minrate' => 5, 'targetrate' => 25),
+	2 => array('minrate' => 5, 'targetrate' => 25),
+), 20, 1) === -1, 'Second price level failure is reported');
+$db->commit();
+expect(!$db->prices && !$db->proposals, 'Nested failure rolls back only the attempted sales writes');
+
+
 print 'Sales management tests passed ('.$assertions." assertions; simulated SQL".($core !== '' ? ', real HookManager' : '').").\n";

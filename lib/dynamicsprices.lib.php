@@ -28,7 +28,7 @@
  */
 function dynamicspricesAdminPrepareHead()
 {
-	global $langs, $conf;
+	global $langs, $conf, $user;
 
 	// global $db;
 	// $extrafields = new ExtraFields($db);
@@ -43,6 +43,13 @@ function dynamicspricesAdminPrepareHead()
 	$head[$h][1] = $langs->trans("Settings");
 	$head[$h][2] = 'settings';
 	$h++;
+
+	if ($user->hasRight('dynamicsprices', 'supplierjournal', 'configure')) {
+		$head[$h][0] = dol_buildpath('/dynamicsprices/admin/sales_policy.php', 1);
+		$head[$h][1] = $langs->trans('DynamicPricesSalesPolicy');
+		$head[$h][2] = 'sales_policy';
+		$h++;
+	}
 
 	$head[$h][0] = dol_buildpath("/dynamicsprices/admin/compatibility.php", 1);
 	$head[$h][1] = $langs->trans("DynamicPricesCompatibility");
@@ -144,9 +151,7 @@ function dynamicsprices_get_entity_ids_for_element($element)
 /**
  * Check if automatic selling price writes are allowed in the current Multicompany scope.
  *
- * Shared selling prices based on local supplier prices are unsafe: two entities can write
- * different prices into the same shared sales catalogue. When supplier prices are not shared
- * over the same scope, only the configured source entity may write shared selling prices.
+ * Only the configured source entity can apply its policy to a shared sales catalogue.
  *
  * @param string $context Diagnostic context
  * @return bool
@@ -164,12 +169,6 @@ function dynamicsprices_can_update_shared_selling_prices($context = '')
 	}
 
 	$supplierPriceEntities = dynamicsprices_get_entity_ids_for_element('product_fournisseur_price');
-	$supplierScopeCoversSellingScope = count($supplierPriceEntities) > 1 && count(array_diff($sellingPriceEntities, $supplierPriceEntities)) === 0;
-	if ($supplierScopeCoversSellingScope) {
-		$canUpdate = true;
-		return true;
-	}
-
 	$sourceEntity = getDolGlobalInt('DYNAMICPRICES_SHARED_SELL_PRICE_SOURCE_ENTITY', 0);
 	if ($sourceEntity > 0) {
 		$canUpdate = ((int) $conf->entity === $sourceEntity) && in_array($sourceEntity, $sellingPriceEntities, true);
@@ -191,7 +190,7 @@ function dynamicsprices_can_update_shared_selling_prices($context = '')
 	$canUpdate = false;
 	if (!$logged) {
 		dol_syslog(
-			__METHOD__.' skip shared selling price update: product prices are shared but supplier purchase prices are not shared over the same scope'
+			__METHOD__.' skip shared selling price update: shared sales catalogue has no configured source entity'
 			.', selling_scope='.implode(',', $sellingPriceEntities)
 			.', supplier_price_scope='.implode(',', $supplierPriceEntities)
 			.($context !== '' ? ', context='.$context : ''),
@@ -611,74 +610,78 @@ function dynamicsprices_get_product_ref_link($productId, $productRef)
  */
 function dynamicsprices_update_prices_from_base($db, $user, $product, $basePrice, $rules, $tvaTx, $entity)
 {
+	$targets = array();
+	foreach ($rules as $level => $rule) {
+		$targets[$level] = array(
+			'price' => $basePrice * (1 + ((float) $rule['targetrate'] / 100)),
+			'price_min' => $basePrice * (1 + ((float) $rule['minrate'] / 100)),
+		);
+	}
+	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static fn () => $targets);
+}
+
+/**
+ * Shared publication entry point for products, services and kits.
+ *
+ * @param DoliDB $db
+ * @param User $user
+ * @param Product $product
+ * @param int $entity
+ * @param float $vat
+ * @param callable():array<int,array{price:float,price_min:float}>|false $calculate
+ * @return int
+ */
+function dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $vat, callable $calculate)
+{
 	global $conf;
 	if (!isModEnabled('dynamicsprices') || !empty($user->socid)
 		|| (!$user->hasRight('dynamicsprices', 'cost', 'write') && !$user->hasRight('dynamicsprices', 'cost', 'massupdate'))) {
-		return 0; // Optional enrichment: do not block the native supplier operation.
-	}
-	if ((int) $entity !== (int) $conf->entity || (int) $product->id <= 0
-		|| !dynamicsprices_can_update_shared_selling_prices('sales_management')) {
 		return 0;
 	}
-	require_once __DIR__.'/../class/dynamicpricessalesmanagement.class.php';
-	$nativePermission = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-	if (!$user->hasRight($nativePermission, 'creer')
-		|| !checkUserAccessToObject($user, array($nativePermission), $product, 'product&product')) {
+	if ((int) $entity !== (int) $conf->entity || (int) $product->id <= 0
+		|| !dynamicsprices_can_update_shared_selling_prices('sales_management')
+		|| ((int) $product->entity !== (int) $entity && count(dynamicsprices_get_entity_ids_for_element('productprice')) <= 1)) {
+		return 0;
+	}
+
+	$feature = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
+	if (!$user->hasRight($feature, 'creer') || !checkUserAccessToObject($user, array($feature), $product, 'product&product')) {
 		return 0;
 	}
 	if ($db->begin() <= 0) {
 		return -1;
 	}
-	$resql = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.((int) $product->id)
-		.' AND entity IN ('.$db->sanitize(getEntity('product')).') FOR UPDATE');
-	if (!$resql || !is_object($db->fetch_object($resql))) {
+
+	require_once __DIR__.'/../class/dynamicpricessalesapproval.class.php';
+	$workflow = new DynamicPricesSalesApproval($db);
+	// A nested Dolibarr rollback only unwinds its nesting counter. Keep an
+	// optional sale failure from committing partial price writes with the purchase.
+	static $sequence = 0;
+	$savepoint = 'dp_sales_'.++$sequence;
+	if (!$db->query('SAVEPOINT '.$savepoint)) {
 		$db->rollback();
 		return -1;
 	}
-	$db->free($resql);
-	$management = new DynamicPricesSalesManagement($db);
-	$state = $management->getState($product, true);
-	if (!$state['managed']) {
-		dol_syslog(__METHOD__.' sales publication skipped: '.$state['reason'], $state['error'] ? LOG_ERR : LOG_DEBUG);
-		if ($db->commit() <= 0) {
-			$db->rollback();
-			return -1;
+	try {
+		if (!$workflow->lockProduct((int) $product->id)) {
+			throw new RuntimeException('Product lock failed');
 		}
-		return 0;
-	}
-
-	$nb_line = 0;
-	$now = $db->idate(dol_now());
-
-	foreach ($rules as $level => $rule) {
-		$price = $basePrice * (1 + ((float) $rule['targetrate'] / 100));
-		$price_ttc = $price * (1 + ((float) $tvaTx / 100));
-		$price_min = $basePrice * (1 + ((float) $rule['minrate'] / 100));
-		$price_min_ttc = $price_min * (1 + ((float) $tvaTx / 100));
-		$current = dynamicsprices_get_latest_price_for_level($db, $product->id, $level);
-		if ($current === false) {
-			$db->rollback();
-			return -1;
+		$state = (new DynamicPricesSalesManagement($db))->getState($product, true);
+		$result = 0;
+		if ($state['managed']) {
+			$targets = $calculate();
+			$result = $targets === false ? -1 : $workflow->submit($product, $user, $targets, (int) $entity, (float) $vat);
 		}
-
-		if (!$current || price2num($current->price, 'MU') != price2num($price, 'MU') || price2num($current->price_min, 'MU') != price2num($price_min, 'MU') || price2num($current->price_ttc, 'MU') != price2num($price_ttc, 'MU') || price2num($current->price_min_ttc, 'MU') != price2num($price_min_ttc, 'MU')) {
-			$sqlp = "INSERT INTO ".MAIN_DB_PREFIX."product_price (entity, fk_product, price_level, fk_user_author, price, price_ttc, price_min, price_min_ttc, date_price, tva_tx)";
-			$sqlp .= " VALUES (".((int) $entity).", ".((int) $product->id).", ".((int) $level).", ".((int) $user->id).", ".price2num($price, 'MU').", ".price2num($price_ttc, 'MU').", ".price2num($price_min, 'MU').", ".price2num($price_min_ttc, 'MU').", '".$now."', ".((float) $tvaTx).")";
-			$sqlp .= " ON DUPLICATE KEY UPDATE price = VALUES(price), price_ttc = VALUES(price_ttc), price_min = VALUES(price_min), price_min_ttc = VALUES(price_min_ttc), date_price = VALUES(date_price), tva_tx = VALUES(tva_tx)";
-			if (!$db->query($sqlp)) {
-				dol_syslog(__METHOD__.' sales write failed: '.$db->lasterror(), LOG_ERR);
-				$db->rollback();
-				return -1;
-			}
-			$nb_line++;
+		if ($result < 0 || !$db->query('RELEASE SAVEPOINT '.$savepoint) || $db->commit() <= 0) {
+			throw new RuntimeException('Sales policy or commit failed');
 		}
-	}
-
-	if ($db->commit() <= 0) {
+		return $result;
+	} catch (Throwable $e) {
+		$db->query('ROLLBACK TO SAVEPOINT '.$savepoint);
 		$db->rollback();
+		dol_syslog(__METHOD__.' '.$e->getMessage(), LOG_ERR);
 		return -1;
 	}
-	return $nb_line;
 }
 
 /**
@@ -742,8 +745,8 @@ function dynamicsprices_get_component_prices_by_level($db, $productId)
 	$sql = "SELECT price_level, price, price_min";
 	$sql .= " FROM ".MAIN_DB_PREFIX."product_price";
 	$sql .= " WHERE fk_product = ".((int) $productId);
-	$sql .= " AND entity IN (".getEntity('productprice').")";
-	$sql .= " ORDER BY date_price DESC";
+	$sql .= " AND entity IN (".$db->sanitize(getEntity('productprice')).")";
+	$sql .= " ORDER BY date_price DESC, rowid DESC";
 
 	$resql = $db->query($sql);
 	if ($resql === false) {
@@ -768,11 +771,11 @@ function dynamicsprices_get_component_prices_by_level($db, $productId)
  */
 function dynamicsprices_get_latest_price_for_level($db, $productId, $level)
 {
-	$sql = "SELECT price, price_ttc, price_min, price_min_ttc";
+	$sql = "SELECT rowid, price, price_ttc, price_min, price_min_ttc, tva_tx";
 	$sql .= " FROM ".MAIN_DB_PREFIX."product_price";
 	$sql .= " WHERE fk_product = ".((int) $productId);
 	$sql .= " AND price_level = ".((int) $level);
-	$sql .= " AND entity IN (".getEntity('productprice').")";
+	$sql .= " AND entity IN (".$db->sanitize(getEntity('productprice')).")";
 	$sql .= " ORDER BY date_price DESC, rowid DESC";
 	$sql .= " LIMIT 1";
 
@@ -798,101 +801,30 @@ function dynamicsprices_get_latest_price_for_level($db, $productId, $level)
  */
 function dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tvaTx, $entity)
 {
-	global $conf;
-	if (!isModEnabled('dynamicsprices') || !empty($user->socid)
-		|| (!$user->hasRight('dynamicsprices', 'cost', 'write') && !$user->hasRight('dynamicsprices', 'cost', 'massupdate'))) {
-		return 0; // Optional enrichment: do not block the native supplier operation.
-	}
-	if ((int) $entity !== (int) $conf->entity || (int) $product->id <= 0
-		|| !dynamicsprices_can_update_shared_selling_prices('sales_management')) {
-		return 0;
-	}
-	require_once __DIR__.'/../class/dynamicpricessalesmanagement.class.php';
-	$nativePermission = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-	if (!$user->hasRight($nativePermission, 'creer')
-		|| !checkUserAccessToObject($user, array($nativePermission), $product, 'product&product')) {
-		return 0;
-	}
-	if ($db->begin() <= 0) {
-		return -1;
-	}
-	$resql = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.((int) $product->id)
-		.' AND entity IN ('.$db->sanitize(getEntity('product')).') FOR UPDATE');
-	if (!$resql || !is_object($db->fetch_object($resql))) {
-		$db->rollback();
-		return -1;
-	}
-	$db->free($resql);
-	$management = new DynamicPricesSalesManagement($db);
-	$state = $management->getState($product, true);
-	if (!$state['managed']) {
-		dol_syslog(__METHOD__.' sales publication skipped: '.$state['reason'], $state['error'] ? LOG_ERR : LOG_DEBUG);
-		if ($db->commit() <= 0) {
-			$db->rollback();
-			return -1;
-		}
-		return 0;
-	}
-
-	$levelTotals = array();
-	$nb_line = 0;
-	$now = $db->idate(dol_now());
-
-	foreach ($components as $component) {
-		$linked = new Product($db);
-		if ($linked->fetch((int) $component['id']) <= 0
-			|| !in_array((int) $linked->entity, array_map('intval', explode(',', getEntity('product'))), true)) {
-			$db->rollback();
-			return -1;
-		}
-		$feature = (int) $linked->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-		if (!$user->hasRight($feature, 'lire') || !checkUserAccessToObject($user, array($feature), $linked, 'product&product')) {
-			$db->rollback();
-			return -1;
-		}
-		$componentPrices = dynamicsprices_get_component_prices_by_level($db, $component['id']);
-		if ($componentPrices === false) {
-			$db->rollback();
-			return -1;
-		}
-		foreach ($componentPrices as $level => $values) {
-			if (!isset($levelTotals[$level])) {
-				$levelTotals[$level] = array('price' => 0, 'price_min' => 0);
+	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static function () use ($db, $user, $components) {
+		$totals = array();
+		foreach ($components as $component) {
+			$linked = new Product($db);
+			if ($linked->fetch((int) $component['id']) <= 0
+				|| !in_array((int) $linked->entity, dynamicsprices_get_entity_ids_for_element('product'), true)) {
+				return false;
 			}
-			$levelTotals[$level]['price'] += ((float) $values['price']) * (float) $component['qty'];
-			$levelTotals[$level]['price_min'] += ((float) $values['price_min']) * (float) $component['qty'];
-		}
-	}
-
-	foreach ($levelTotals as $level => $values) {
-		$price = (float) $values['price'];
-		$price_min = (float) $values['price_min'];
-		$price_ttc = $price * (1 + ((float) $tvaTx / 100));
-		$price_min_ttc = $price_min * (1 + ((float) $tvaTx / 100));
-		$current = dynamicsprices_get_latest_price_for_level($db, $product->id, $level);
-		if ($current === false) {
-			$db->rollback();
-			return -1;
-		}
-
-		if (!$current || price2num($current->price, 'MU') != price2num($price, 'MU') || price2num($current->price_min, 'MU') != price2num($price_min, 'MU') || price2num($current->price_ttc, 'MU') != price2num($price_ttc, 'MU') || price2num($current->price_min_ttc, 'MU') != price2num($price_min_ttc, 'MU')) {
-			$sqlp = "INSERT INTO ".MAIN_DB_PREFIX."product_price (entity, fk_product, price_level, fk_user_author, price, price_ttc, price_min, price_min_ttc, date_price, tva_tx)";
-			$sqlp .= " VALUES (".((int) $entity).", ".((int) $product->id).", ".((int) $level).", ".((int) $user->id).", ".price2num($price, 'MU').", ".price2num($price_ttc, 'MU').", ".price2num($price_min, 'MU').", ".price2num($price_min_ttc, 'MU').", '".$now."', ".((float) $tvaTx).")";
-			$sqlp .= " ON DUPLICATE KEY UPDATE price = VALUES(price), price_ttc = VALUES(price_ttc), price_min = VALUES(price_min), price_min_ttc = VALUES(price_min_ttc), date_price = VALUES(date_price), tva_tx = VALUES(tva_tx)";
-			if (!$db->query($sqlp)) {
-				dol_syslog(__METHOD__.' sales write failed: '.$db->lasterror(), LOG_ERR);
-				$db->rollback();
-				return -1;
+			$feature = (int) $linked->type === Product::TYPE_SERVICE ? 'service' : 'produit';
+			if (!$user->hasRight($feature, 'lire') || !checkUserAccessToObject($user, array($feature), $linked, 'product&product')) {
+				return false;
 			}
-			$nb_line++;
+			$prices = dynamicsprices_get_component_prices_by_level($db, $component['id']);
+			if ($prices === false) {
+				return false;
+			}
+			foreach ($prices as $level => $values) {
+				$totals[$level] = $totals[$level] ?? array('price' => 0.0, 'price_min' => 0.0);
+				$totals[$level]['price'] += $values['price'] * (float) $component['qty'];
+				$totals[$level]['price_min'] += $values['price_min'] * (float) $component['qty'];
+			}
 		}
-	}
-
-	if ($db->commit() <= 0) {
-		$db->rollback();
-		return -1;
-	}
-	return $nb_line;
+		return $totals;
+	});
 }
 
 function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $productid = 0)

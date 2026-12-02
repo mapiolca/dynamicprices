@@ -134,10 +134,15 @@ $native = MAIN_DB_PREFIX.'product_fournisseur_price';
 $nativeLog = MAIN_DB_PREFIX.'product_fournisseur_price_log';
 $isSqlite = $dsn === 'sqlite::memory:';
 
-foreach (array('sql/llx_dynamicprices_supplier_price_log.sql', 'sql/llx_dynamicprices_supplier_price_log.key.sql') as $file) {
+foreach (array(
+	'sql/llx_dynamicprices_supplier_price_log.sql',
+	'sql/llx_dynamicprices_supplier_price_log.key.sql',
+	'sql/llx_dynamicprices_sale_proposal.sql',
+	'sql/llx_dynamicprices_sale_proposal.key.sql',
+) as $file) {
 	$queries = str_replace('llx_', MAIN_DB_PREFIX, file_get_contents(__DIR__.'/../'.$file));
 	if ($isSqlite) {
-		$queries = str_replace(array('bigint AUTO_INCREMENT PRIMARY KEY', ' ENGINE=innodb'), array('integer PRIMARY KEY', ''), $queries);
+		$queries = str_replace(array('bigint AUTO_INCREMENT PRIMARY KEY', 'integer AUTO_INCREMENT PRIMARY KEY', ' ENGINE=innodb', ' ENGINE=InnoDB'), array('integer PRIMARY KEY', 'integer PRIMARY KEY', '', ''), $queries);
 		$queries = preg_replace('/ALTER TABLE (\w+) ADD (UNIQUE )?INDEX (\w+) /', 'CREATE ${2}INDEX $3 ON $1 ', $queries);
 	}
 	foreach (explode(';', $queries) as $sql) {
@@ -146,6 +151,19 @@ foreach (array('sql/llx_dynamicprices_supplier_price_log.sql', 'sql/llx_dynamicp
 		}
 	}
 }
+// The prospective workflow has an independent idempotency key in each entity.
+$proposalTable = MAIN_DB_PREFIX.'dynamicprices_sale_proposal';
+$insert = $pdo->prepare("INSERT INTO $proposalTable (entity, fk_product, fingerprint, status, snapshot, date_creation, fk_user_creat) VALUES (?, 42, ?, 'pending', '{}', '2026-01-01 08:00:00', 17)");
+$fingerprint = str_repeat('a', 64);
+$insert->execute(array(1, $fingerprint));
+$insert->execute(array(2, $fingerprint));
+try {
+	$insert->execute(array(1, $fingerprint));
+	throw new RuntimeException('Proposal identity can be duplicated in the same entity');
+} catch (PDOException $e) {
+	same('23000', (string) $e->getCode(), 'Same entity cannot create a duplicate proposal');
+}
+same(2, (int) $pdo->query("SELECT COUNT(*) FROM $proposalTable")->fetchColumn(), 'Same proposal identity is independent across entities');
 $pdo->exec("CREATE TABLE $native (rowid integer PRIMARY KEY, entity integer, fk_product integer, fk_soc integer, price double, quantity double, multicurrency_price double, multicurrency_code varchar(3))");
 $pdo->exec("CREATE TABLE $nativeLog (rowid integer PRIMARY KEY, fk_product_fournisseur integer, fk_user integer, datec datetime, price double, quantity double, multicurrency_price double, multicurrency_code varchar(3))");
 $pdo->exec("INSERT INTO $native VALUES (1, 1, 42, 7, 10, 1, NULL, NULL), (2, 2, 42, 7, 10, 1, NULL, NULL), (3, 1, 42, 8, 0, 1, NULL, NULL)");

@@ -76,7 +76,7 @@ class modDynamicsPrices extends DolibarrModules
 		$this->editor_squarred_logo = 'logo.png@dynamicsprices';					// Must be image filename into the module/img directory followed with @modulename. Example: 'myimage.png@dynamicsprices'
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '3.0.4';
+		$this->version = '3.1.0';
 		// Url to the file with your last numberversion of this module
 		$this->url_last_version = 'https://moduleversion.lesmetiersdubatiment.fr/ver.php?m=dynamicprices';
 
@@ -473,6 +473,16 @@ class modDynamicsPrices extends DolibarrModules
 		$this->rights[$r][1] = 'DynamicPricesSupplierJournalRead';
 		$this->rights[$r][4] = 'supplierjournal';
 		$this->rights[$r][5] = 'read';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesApproveRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'approve';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesConfigureRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'configure';
 		/* END MODULEBUILDER PERMISSIONS */
 
 
@@ -501,16 +511,30 @@ class modDynamicsPrices extends DolibarrModules
 		/* END MODULEBUILDER TOPMENU */
 
 		$this->menu[$r++] = array(
-			'fk_menu' => 'fk_mainmenu=products',
+			'fk_menu' => 'fk_mainmenu=products,fk_leftmenu=product',
 			'type' => 'left',
 			'titre' => 'DynamicPricesSupplierJournal',
 			'mainmenu' => 'products',
-			'leftmenu' => 'dynamicsprices_supplierjournal',
-			'url' => '/dynamicsprices/supplierjournal/list.php',
+			'leftmenu' => 'dynamicsprices_supplierjournal_products',
+			'url' => '/dynamicsprices/supplierjournal/list.php?journal_scope=product',
 			'langs' => 'dynamicsprices@dynamicsprices',
 			'position' => 1090,
-			'enabled' => 'isModEnabled("dynamicsprices")',
-			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && ($user->hasRight("produit", "lire") || $user->hasRight("service", "lire"))',
+			'enabled' => 'isModEnabled("dynamicsprices") && isModEnabled("product")',
+			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && $user->hasRight("produit", "lire")',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=products,fk_leftmenu=service',
+			'type' => 'left',
+			'titre' => 'DynamicPricesSupplierJournal',
+			'mainmenu' => 'products',
+			'leftmenu' => 'dynamicsprices_supplierjournal_services',
+			'url' => '/dynamicsprices/supplierjournal/list.php?journal_scope=service',
+			'langs' => 'dynamicsprices@dynamicsprices',
+			'position' => 1091,
+			'enabled' => 'isModEnabled("dynamicsprices") && isModEnabled("service")',
+			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && $user->hasRight("service", "lire")',
 			'target' => '',
 			'user' => 0,
 		);

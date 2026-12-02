@@ -213,7 +213,6 @@ class DynamicPricesSalesManagement
 
 	/**
 	 * Use the existing cost engine and sales/kit rules, without publishing stale saved costs.
-	 * Lot C will introduce proposal approval here; no approval workflow is claimed in lot A.
 	 *
 	 * @param Product $product Loaded product
 	 * @param User $user Actor
