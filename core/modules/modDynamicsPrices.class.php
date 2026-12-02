@@ -473,6 +473,16 @@ class modDynamicsPrices extends DolibarrModules
 		$this->rights[$r][1] = 'DynamicPricesSupplierJournalRead';
 		$this->rights[$r][4] = 'supplierjournal';
 		$this->rights[$r][5] = 'read';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesApproveRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'approve';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesConfigureRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'configure';
 		/* END MODULEBUILDER PERMISSIONS */
 
 

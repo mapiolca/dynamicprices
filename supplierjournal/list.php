@@ -19,6 +19,7 @@ if (!$res) {
 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 require_once __DIR__.'/../class/dynamicpricessupplierjournal.class.php';
+require_once __DIR__.'/../class/dynamicpricessalespolicy.class.php';
 
 $readProducts = $user->hasRight('produit', 'lire');
 $readServices = $user->hasRight('service', 'lire');
@@ -181,7 +182,9 @@ print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="formfilteraction" value="list">';
 print '<input type="hidden" name="sortfield" value="'.$sortfield.'">';
 print '<input type="hidden" name="sortorder" value="'.$sortorder.'">';
-print_barre_liste($title, $page, $url, $param, $sortfield, $sortorder, '', $num, $nbtotalofrecords, 'product', 0, '', '', $limit);
+$proposalUrl = dol_buildpath('/dynamicsprices/supplierjournal/proposals.php', 1);
+$proposalLink = '<a href="'.dol_escape_htmltag($proposalUrl).'">'.$langs->trans('DynamicPricesSalesProposals').'</a>';
+print_barre_liste($title, $page, $url, $param, $sortfield, $sortorder, '', $num, $nbtotalofrecords, 'product', 0, $proposalLink, '', $limit);
 $selectedFields = $form->multiSelectArrayWithCheckbox('selectedfields', $arrayfields, $contextpage, $filterOnLeft ? 'left' : '');
 $visible = array_filter($arrayfields, static fn (array $field): bool => !empty($field['checked']));
 $searchControls = '<td class="liste_titre center maxwidthsearch">'.$form->showFilterButtons($filterOnLeft ? 'left' : '').'</td>';
@@ -231,6 +234,7 @@ if (!$filterOnLeft) {
 print '</tr>';
 
 $supplier = new Societe($db);
+$policy = DynamicPricesSalesPolicy::current();
 while (is_object($row = $db->fetch_object($res))) {
 	print '<tr class="oddeven">';
 	if ($filterOnLeft) {
@@ -255,6 +259,16 @@ while (is_object($row = $db->fetch_object($res))) {
 				break;
 			case 'j.event_type':
 				print dolGetBadge($eventLabels[$row->event_type] ?? $langs->trans('Unknown'), '', $eventBadges[$row->event_type] ?? 'secondary');
+				$before = DynamicPricesSupplierJournal::decodeSnapshot($row->old_snapshot);
+				$after = DynamicPricesSupplierJournal::decodeSnapshot($row->new_snapshot);
+				if ($policy !== null && $before !== null && $after !== null
+					&& ($before['foreign'] === null ? '' : $before['currency']) === ($after['foreign'] === null ? '' : $after['currency'])) {
+					$previous = DynamicPricesSupplierJournal::unitPrice($before);
+					$next = DynamicPricesSupplierJournal::unitPrice($after);
+					if ($previous !== null && $next !== null && DynamicPricesSalesPolicy::signalsPurchase($policy, $previous, $next)) {
+						print ' '.dolGetBadge($langs->trans('DynamicPricesCurrentThresholdReached'), '', 'warning');
+					}
+				}
 				break;
 			case 'j.old_snapshot':
 			case 'j.new_snapshot':
