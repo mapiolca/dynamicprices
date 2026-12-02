@@ -361,12 +361,15 @@ class ActionsDynamicsPrices extends CommonHookActions
 		$title = $langs->trans('DynamicPricesSalesManagedLabel');
 		$reason = $langs->trans($state['reason']);
 		$showReason = !$state['managed'];
+		$label = dol_escape_htmltag($title);
 		if (!$state['locked'] && !dynamicsprices_can_update_shared_selling_prices('sales_management_ui')) {
-			$reason = $langs->trans('DynamicPricesSalesSharedReadOnly');
-			$showReason = true;
+			$reason = $langs->transnoentities('DynamicPricesSalesSharedReadOnly');
+			$form = new Form($this->db);
+			$label = $form->textwithpicto($label, dol_escape_htmltag($reason), 1, 'info', 'valignmiddle', 0, 3, 'dynamicpricessharedsales'.$product->id);
+			$showReason = false;
 		}
 		$icon = img_picto($reason, $state['managed'] ? 'switch_on' : 'switch_off');
-		$label = '<span data-dynamicsprices-sales-label>'.dol_escape_htmltag($title).'</span>';
+		$label = '<span data-dynamicsprices-sales-label>'.$label.'</span>';
 		$html = $asRow ? '<tr><td class="titlefield">'.$label.'</td><td>' : '<div class="inline-block marginbottomonly" data-dynamicsprices-sales-management>'.$label.' ';
 		if ($canChange) {
 			$html .= '<form class="inline-block" method="POST" action="'.DOL_URL_ROOT.'/product/price.php">';
@@ -1796,10 +1799,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 			$html .= '<div class="warning">'.dol_escape_htmltag($langs->trans('DynamicPricesInvalidSupplierPricesIgnored', $invalidSupplierPriceCount)).'</div>';
 		}
 		$html .= '<div class="tabsAction right">';
-		$html .= '<a class="button button-small" href="'.$historyUrl.'">'.$langs->trans('DynamicPricesCostHistory').'</a>';
-		$html .= ' <a class="button button-small" href="'.$previewUrl.'">'.$langs->trans('DynamicPricesCostPreview').'</a>';
+		$html .= '<a class="butAction" href="'.$historyUrl.'">'.$langs->trans('DynamicPricesCostHistory').'</a>';
+		$html .= ' <a class="butAction" href="'.$previewUrl.'">'.$langs->trans('DynamicPricesCostPreview').'</a>';
 		if ($this->canUseCost($user, 'write')) {
-			$html .= ' <a class="button button-small" href="'.$recalculateUrl.'">'.$langs->trans('DynamicPricesCostRecalculate').'</a>';
+			$html .= ' <a class="butAction" href="'.$recalculateUrl.'">'.$langs->trans('DynamicPricesCostRecalculate').'</a>';
 		}
 		$html .= '</div>';
 		$html .= '</div>';
