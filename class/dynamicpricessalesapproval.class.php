@@ -77,6 +77,16 @@ class DynamicPricesSalesApproval
 		if ($this->obsoletePending($entity, (int) $product->id, $fingerprint) < 0) {
 			return -1;
 		}
+		if ($decision === 'pending') {
+			// An obsolete proposal keeps its snapshot and audit trail. Release only
+			// its deduplication key under the product lock, also for existing rows.
+			$sql = 'UPDATE '.MAIN_DB_PREFIX.self::TABLE." SET fingerprint = CONCAT('obsolete:', rowid)";
+			$sql .= ' WHERE entity = '.$entity.' AND fk_product = '.(int) $product->id;
+			$sql .= " AND fingerprint = '".$fingerprint."' AND status = 'obsolete'";
+			if (!$this->db->query($sql)) {
+				return -1;
+			}
+		}
 		$sql = 'INSERT INTO '.MAIN_DB_PREFIX.self::TABLE;
 		$sql .= ' (entity,fk_product,fingerprint,status,snapshot,date_creation,fk_user_creat) VALUES (';
 		$sql .= $entity.','.(int) $product->id.",'".$fingerprint."','".$decision."','".$this->db->escape($snapshot)."',";

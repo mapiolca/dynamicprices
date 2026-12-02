@@ -175,6 +175,17 @@ class SalesDb extends DoliDB {
 			return true;
 		}
 		if (strpos($sql, MAIN_DB_PREFIX.'dynamicprices_sale_proposal') !== false) {
+			if (str_contains($sql, "SET fingerprint = CONCAT('obsolete:', rowid)")
+				&& preg_match("/AND fingerprint = '([a-f0-9]{64})' AND status = 'obsolete'$/", $sql, $match)) {
+				$key = $match[1];
+				$proposal = $this->proposals[$key] ?? null;
+				if ($proposal && (int) $proposal['entity'] === $entity && (int) $proposal['fk_product'] === $id && $proposal['status'] === 'obsolete') {
+					unset($this->proposals[$key]);
+					$proposal['fingerprint'] = 'obsolete:'.$proposal['rowid'];
+					$this->proposals[$proposal['fingerprint']] = $proposal;
+				}
+				return true;
+			}
 			if (str_starts_with($sql, 'UPDATE')) {
 				preg_match("/SET status = '([^']+)'/", $sql, $status);
 				preg_match("/fingerprint <> '([^']+)'/", $sql, $except);
@@ -509,6 +520,30 @@ foreach (array('approve', 'reject', 'source', 'policy', 'price', 'pricelist', 'p
 		expect($workflow->decide(1, $p, $user, 1, true, '') === 2 && proposalStatus($db) === 'obsolete' && count($db->prices) === $before, 'Stale proposal never publishes: '.$case);
 	}
 }
+$p = resetSales();
+setSalesMode('approval');
+$workflow = new DynamicPricesSalesApproval($db);
+expect(publish($p) === 0 && proposalStatus($db) === 'pending', 'Initial proposal awaits approval');
+$original = array_values($db->proposals)[0];
+for ($id = 1; $id <= 2; $id++) {
+	$db->preferences['1:10'] = 0;
+	expect($workflow->decide($id, $p, $user, 1, true, '') === 2, 'Disabling management makes the proposal obsolete');
+	$db->preferences['1:10'] = 1;
+	$beforeRetry = $db->proposals;
+	$db->failContains = 'INSERT INTO '.MAIN_DB_PREFIX.DynamicPricesSalesApproval::TABLE;
+	expect(publish($p) === -1 && $db->proposals === $beforeRetry, 'A failed replacement rolls back the deduplication key change');
+	$db->failContains = '';
+	expect(publish($p) === 0 && !$db->prices, 'Recalculation after restoring management keeps the published price');
+	$obsolete = $workflow->find($id, 1);
+	$replacement = $workflow->find($id + 1, 1);
+	expect($obsolete && $obsolete->status === 'obsolete' && $obsolete->snapshot === $original['snapshot'], 'The original proposal remains in the history');
+	expect($replacement && $replacement->status === 'pending' && $replacement->snapshot === $original['snapshot'], 'An identical calculation can create a fresh pending proposal after obsolescence');
+	expect(publish($p) === 0 && count($db->proposals) === $id + 1, 'Repeating the restored calculation creates no duplicate');
+}
+expect($workflow->decide(1, $p, $user, 1, true, '') === 0 && !$db->prices, 'An obsolete proposal cannot be approved');
+expect($workflow->decide(3, $p, $user, 1, true, '') === 1 && count($db->prices) === 1, 'The replacement proposal can be approved');
+expect($workflow->decide(3, $p, $user, 1, true, '') === 0 && count($db->prices) === 1, 'Replaying the replacement approval does not publish twice');
+
 $p = resetSales();
 setSalesMode('approval');
 $db->products[20] = array('entity' => 1, 'type' => 0);
