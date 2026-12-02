@@ -1,6 +1,6 @@
 # DynamicsPrices
 
-Version courante : 3.0.4.
+Version en préparation : 3.1.0.
 
 ## Présentation
 
@@ -117,7 +117,7 @@ Aucune migration SQL ni modification des permissions n'est nécessaire. Ce corre
 
 #### From a ZIP archive
 
-1. Download the `module_dynamicsprices-3.0.4.zip` archive.
+1. When this version is published as an installable package, download `module_dynamicsprices-3.1.0.zip`.
 2. Deploy it via **Home > Setup > Modules > Deploy an external module**.
 3. Enable the **DynamicsPrices** module in **Setup > Modules/Applications**.
 
@@ -146,7 +146,7 @@ Le recalcul de masse est disponible via `cost_mass_update.php`. Il permet de fil
 
 Les coûts appliqués aux lignes commerciales sont activables explicitement. Tant que `DYNAMICPRICES_COST_USE_FOR_SALES` reste désactivé, les devis, commandes et factures conservent le comportement Dolibarr standard.
 
-Le **Journal des tarifs fournisseurs** affiche les variations observées et récupérées dans l’entité courante. Le menu se trouve sous **Produits/Services**. La tâche native **Rattrapage du journal des tarifs fournisseurs** est à activer dans chaque entité concernée pour compléter les triggers et détecter les suppressions confirmées.
+Le **Journal des tarifs fournisseurs** affiche les variations observées et récupérées dans l’entité courante. Le journal est accessible sous **Produits** et sous **Services**. Chaque sous-menu affiche les variations de sa rubrique. Après mise à jour, réactiver le module dans les entités concernées pour actualiser les menus natifs. La tâche native **Rattrapage du journal des tarifs fournisseurs** est à activer dans chaque entité concernée pour compléter les triggers et détecter les suppressions confirmées.
 
 ## API et export
 

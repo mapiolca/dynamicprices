@@ -21,10 +21,14 @@ require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 require_once __DIR__.'/../class/dynamicpricessupplierjournal.class.php';
 require_once __DIR__.'/../class/dynamicpricessalespolicy.class.php';
 
+$journalScope = GETPOST('journal_scope', 'alphanohtml');
 $readProducts = $user->hasRight('produit', 'lire');
 $readServices = $user->hasRight('service', 'lire');
 if (!isModEnabled('dynamicsprices') || $user->socid > 0 || !$user->hasRight('dynamicsprices', 'supplierjournal', 'read')
-	|| !$user->hasRight('fournisseur', 'lire') || (!$readProducts && !$readServices)) {
+	|| !$user->hasRight('fournisseur', 'lire') || (!$readProducts && !$readServices)
+	|| !in_array($journalScope, array('', 'product', 'service'), true)
+	|| ($journalScope === 'product' && (!$readProducts || !isModEnabled('product')))
+	|| ($journalScope === 'service' && (!$readServices || !isModEnabled('service')))) {
 	accessforbidden();
 }
 
@@ -37,7 +41,7 @@ $object = new Product($db);
 
 $arrayfields = array(
 	'j.date_event' => array('label' => 'Date', 'checked' => 1),
-	'p.ref' => array('label' => 'Product', 'checked' => 1),
+	'p.ref' => array('label' => $journalScope === 'service' ? 'Service' : 'Product', 'checked' => 1),
 	's.nom' => array('label' => 'Supplier', 'checked' => 1),
 	'j.event_type' => array('label' => 'Type', 'checked' => 1),
 	'j.old_snapshot' => array('label' => 'DynamicPricesSupplierPrevious', 'checked' => 1),
@@ -91,7 +95,7 @@ $sortorder = strtoupper(GETPOST('sortorder', 'alpha')) === 'ASC' ? 'ASC' : 'DESC
 $limit = max(1, min(1000, GETPOSTINT('limit') ?: (int) $conf->liste_limit));
 $page = max(0, GETPOSTINT('page'));
 
-$param = '';
+$param = $journalScope === '' ? '' : '&journal_scope='.$journalScope;
 $search = array('search_product' => $searchProduct, 'search_supplier' => $searchSupplier, 'search_author' => $searchAuthor, 'search_type' => $searchType, 'search_origin' => $searchOrigin);
 if ($date !== '') {
 	$search += array('search_dateyear' => $year, 'search_datemonth' => $month, 'search_dateday' => $day);
@@ -108,8 +112,10 @@ $sqlFrom .= ' INNER JOIN '.MAIN_DB_PREFIX.'product AS p ON p.rowid = j.fk_produc
 $sqlFrom .= ' INNER JOIN '.MAIN_DB_PREFIX.'societe AS s ON s.rowid = j.fk_soc AND s.entity IN ('.$db->sanitize(getEntity('societe')).')';
 $sqlFrom .= ' LEFT JOIN '.MAIN_DB_PREFIX.'user AS u ON u.rowid = j.fk_user_author AND u.entity IN (0, '.$entity.')';
 $where = ' WHERE j.entity = '.$entity." AND j.event_type NOT IN ('baseline', 'checkpoint')";
-if (!$readProducts || !$readServices) {
-	$where .= ' AND p.fk_product_type = '.($readProducts ? Product::TYPE_PRODUCT : Product::TYPE_SERVICE);
+if ($journalScope === 'product' || !$readServices) {
+	$where .= ' AND p.fk_product_type = '.Product::TYPE_PRODUCT;
+} elseif ($journalScope === 'service' || !$readProducts) {
+	$where .= ' AND p.fk_product_type = '.Product::TYPE_SERVICE;
 }
 if (!$user->hasRight('societe', 'client', 'voir')) {
 	$where .= ' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'societe_commerciaux AS sc WHERE sc.fk_soc = s.rowid AND sc.fk_user = '.((int) $user->id).')';
@@ -160,6 +166,9 @@ if (!$res) {
 }
 $num = $db->num_rows($res);
 $title = $langs->trans('DynamicPricesSupplierJournal');
+if ($journalScope !== '') {
+	$title .= ' — '.$langs->trans($journalScope === 'product' ? 'Products' : 'Services');
+}
 $url = dol_buildpath('/dynamicsprices/supplierjournal/list.php', 1);
 $filterOnLeft = !empty($conf->main_checkbox_left_column);
 
@@ -180,11 +189,14 @@ if (!$reconciliationActive) {
 print '<form method="POST" action="'.dol_escape_htmltag($url).'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="formfilteraction" value="list">';
+if ($journalScope !== '') {
+	print '<input type="hidden" name="journal_scope" value="'.dol_escape_htmltag($journalScope).'">';
+}
 print '<input type="hidden" name="sortfield" value="'.$sortfield.'">';
 print '<input type="hidden" name="sortorder" value="'.$sortorder.'">';
 $proposalUrl = dol_buildpath('/dynamicsprices/supplierjournal/proposals.php', 1);
 $proposalLink = '<a href="'.dol_escape_htmltag($proposalUrl).'">'.$langs->trans('DynamicPricesSalesProposals').'</a>';
-print_barre_liste($title, $page, $url, $param, $sortfield, $sortorder, '', $num, $nbtotalofrecords, 'product', 0, $proposalLink, '', $limit);
+print_barre_liste($title, $page, $url, $param, $sortfield, $sortorder, '', $num, $nbtotalofrecords, $journalScope === 'service' ? 'service' : 'product', 0, $proposalLink, '', $limit);
 $selectedFields = $form->multiSelectArrayWithCheckbox('selectedfields', $arrayfields, $contextpage, $filterOnLeft ? 'left' : '');
 $visible = array_filter($arrayfields, static fn (array $field): bool => !empty($field['checked']));
 $searchControls = '<td class="liste_titre center maxwidthsearch">'.$form->showFilterButtons($filterOnLeft ? 'left' : '').'</td>';
