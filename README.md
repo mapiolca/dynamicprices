@@ -146,6 +146,8 @@ Le recalcul de masse est disponible via `cost_mass_update.php`. Il permet de fil
 
 Les coûts appliqués aux lignes commerciales sont activables explicitement. Tant que `DYNAMICPRICES_COST_USE_FOR_SALES` reste désactivé, les devis, commandes et factures conservent le comportement Dolibarr standard.
 
+Le **Journal des tarifs fournisseurs** affiche les variations observées et récupérées dans l’entité courante. Le menu se trouve sous **Produits/Services**. La tâche native **Rattrapage du journal des tarifs fournisseurs** est à activer dans chaque entité concernée pour compléter les triggers et détecter les suppressions confirmées.
+
 ## API et export
 
 Le module expose une API REST dédiée aux coûts DynamicPrices :
@@ -162,6 +164,7 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 ## Documentation technique
 
 - [Issue 35 — lot A](docs/ISSUE_35_LOT_A_VALIDATION.md) : interrupteur Prix de vente, préférence par entité, verrou PriceList, installation et preuves de test du patch en développement. La validation par seuil reste au lot C.
+- [Issue 35 — lot B](docs/ISSUE_35_LOT_B_VALIDATION.md) : installation du journal fournisseur, rattrapage et validation.
 - [Issue 35 — surveillance tarifaire](docs/ISSUE_35_PRICE_MONITORING.md) : audit préalable, contrats core/PriceList, architecture proposée et lots de réalisation ; fonctionnalité en préparation.
 - `docs/technical-audit-dynamic-cost.md` : audit initial.
 - `docs/ARCHITECTURE_DYNAMIC_COST.md` : architecture du prix de revient DynamicPrices.

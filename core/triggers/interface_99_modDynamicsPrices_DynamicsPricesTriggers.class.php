@@ -96,6 +96,9 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		require_once __DIR__.'/../../class/dynamicpricescostservice.class.php';
 		$updateFunction = getDolGlobalString('LMDB_COST_PRICE_ONLY') ? 'update_customer_prices_from_cost_price' : 'update_customer_prices_from_suppliers';
 		$buyPriceActions = array('SUPPLIER_PRODUCT_BUYPRICE_CREATE', 'SUPPLIER_PRODUCT_BUYPRICE_MODIFY', 'SUPPLIER_PRODUCT_BUYPRICE_DELETE', 'PRODUCT_BUYPRICE_CREATE', 'PRODUCT_BUYPRICE_MODIFY', 'PRODUCT_BUYPRICE_DELETE');
+		if (in_array($action, $buyPriceActions, true) && $object instanceof ProductFournisseur) {
+			$this->observeSupplierTariff($action, $object, $user, $conf);
+		}
 		if (getDolGlobalString('LMDB_SUPPLIER_BUYPRICE_ALTERED') && in_array($action, $buyPriceActions, true)) {
 			dol_include_once('/product/class/product.class.php');
 			$productId = $this->resolveProductIdFromTriggerAction($db, $action, $object);
@@ -499,6 +502,35 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Observe a native purchase event without publishing prices or affecting the purchase result.
+	 */
+	private function observeSupplierTariff(string $action, ProductFournisseur $object, User $user, Conf $conf): void
+	{
+		// remove_product_fournisseur_price() receives the tariff ID as a method
+		// parameter and does not pass it to the trigger. A reused object can even
+		// carry another tariff ID. Reconcile the confirmed disappearance instead.
+		if (str_ends_with($action, '_DELETE')) {
+			return;
+		}
+		$priceId = (int) $object->product_fourn_price_id;
+		if ($priceId <= 0 || (int) $object->id <= 0) {
+			return;
+		}
+		require_once __DIR__.'/../../class/dynamicpricessupplierjournal.class.php';
+		$journal = new DynamicPricesSupplierJournal($this->db);
+		$operation = str_ends_with($action, '_CREATE') ? 'create' : 'modify';
+		$origin = class_exists('DolibarrApiAccess', false) && DolibarrApiAccess::$user === $user ? 'api' : 'dolibarr';
+		try {
+			$result = $journal->observe((int) $conf->entity, $priceId, $operation, (int) $user->id, (int) $object->id, $origin);
+			if ($result < 0) {
+				dol_syslog(__METHOD__.' '.$journal->error.' tariff='.$priceId, LOG_ERR);
+			}
+		} catch (Throwable $e) {
+			dol_syslog(__METHOD__.' observation_exception tariff='.$priceId, LOG_ERR);
+		}
 	}
 
 	/**

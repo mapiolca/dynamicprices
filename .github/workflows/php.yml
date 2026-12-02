@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/35-price-monitoring" ]
 
 permissions:
   contents: read
@@ -40,3 +40,40 @@ jobs:
 
     # - name: Run test suite
     #   run: composer run-script test
+
+  supplier-price-journal:
+    runs-on: ubuntu-latest
+
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: dynamicprices_test
+          MARIADB_USER: journal_test
+          MARIADB_PASSWORD: journal_test
+          MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/checkout@v4
+      with:
+        repository: Dolibarr/dolibarr
+        ref: 769c7db907099643558e77d7002c109cfda919e5
+        path: dolibarr-test
+        sparse-checkout: htdocs/core/triggers
+
+    - name: Supplier journal integration on MariaDB
+      env:
+        SUPPLIER_JOURNAL_TEST_CORE: dolibarr-test/htdocs
+        SUPPLIER_JOURNAL_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mariadb.ports[3306] }};dbname=dynamicprices_test
+        SUPPLIER_JOURNAL_TEST_USER: journal_test
+        SUPPLIER_JOURNAL_TEST_PASSWORD: journal_test
+      run: php test/supplier_price_journal_test.php
