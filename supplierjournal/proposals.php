@@ -28,7 +28,7 @@ if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !$user->hasRight(
 	accessforbidden();
 }
 
-$langs->loadLangs(array('dynamicsprices@dynamicsprices', 'products', 'errors', 'margins'));
+$langs->loadLangs(array('dynamicsprices@dynamicsprices', 'products', 'companies', 'errors', 'margins'));
 $entity = (int) $conf->entity;
 $url = dol_buildpath('/dynamicsprices/supplierjournal/proposals.php', 1);
 $id = GETPOSTINT('id');
@@ -74,7 +74,7 @@ $states = array(
 	'signalled' => array('DynamicPricesProposalSignalled', 'info'),
 	'approved' => array('DynamicPricesProposalApproved', 'success'),
 	'rejected' => array('DynamicPricesProposalRejected', 'danger'),
-	'obsolete' => array('DynamicPricesProposalObsolete', 'neutral'),
+	'obsolete' => array('DynamicPricesProposalObsolete', 'secondary'),
 );
 $title = $langs->trans('DynamicPricesSalesProposals');
 $journalUrl = dol_buildpath('/dynamicsprices/supplierjournal/list.php', 1);
@@ -100,7 +100,8 @@ if (is_object($row)) {
 		print info_admin($langs->trans('Error'), 0, 0, 'warning');
 	} else {
 		$cost = $snapshot['inputs']['cost'] ?? null;
-		print '<p>'.$langs->trans('DynamicPricesProposalCost').' '.$formatAmount($cost).'</p>';
+		print '<p>'.$langs->trans('DynamicPricesProposalCost').' '.$formatAmount($cost);
+		print ' · '.$langs->trans('VAT').' '.price((float) $snapshot['vat']).' %</p>';
 		print '<div class="div-table-responsive-no-min"><table class="tagtable liste centpercent"><tr class="liste_titre">';
 		foreach (array('PriceLevel', 'DynamicPricesPreviousSales', 'DynamicPricesProposedSales',
 			'DynamicPricesPreviousMinimum', 'DynamicPricesProposedMinimum', 'DynamicPricesProposalMargin',
