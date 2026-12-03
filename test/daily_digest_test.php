@@ -6,7 +6,7 @@
 if (PHP_SAPI !== 'cli') {
 	exit(1);
 }
-define('MAIN_DB_PREFIX', 'test_dynamicprices_digest_prefix_');
+define('MAIN_DB_PREFIX', 'test_dp_digest_long_prefix_');
 if (!defined('LOG_ERR')) {
 	define('LOG_ERR', 3);
 }
