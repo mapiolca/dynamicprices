@@ -219,6 +219,20 @@ class ActionsDynamicsPrices extends CommonHookActions
 	}
 
 	/**
+	 * @param array<string,mixed> $parameters Native email templates hook parameters
+	 * @return int
+	 */
+	public function emailElementlist($parameters)
+	{
+		global $langs, $user;
+		if (isModEnabled('dynamicsprices') && $user->hasRight('dynamicsprices', 'supplierjournal', 'configure')) {
+			$langs->load('dynamicsprices@dynamicsprices');
+			$this->results['dynamicsprices'] = dol_escape_htmltag($langs->transnoentities('DynamicPricesDailyDigest'));
+		}
+		return 0;
+	}
+
+	/**
 	 * Display DynamicPrices cost block in the native supplier prices tab form.
 	 *
 	 * @param array<string,mixed> $parameters Hook parameters

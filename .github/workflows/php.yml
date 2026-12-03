@@ -79,4 +79,6 @@ jobs:
         SUPPLIER_JOURNAL_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mariadb.ports[3306] }};dbname=dynamicprices_test
         SUPPLIER_JOURNAL_TEST_USER: journal_test
         SUPPLIER_JOURNAL_TEST_PASSWORD: journal_test
-      run: php test/supplier_price_journal_test.php
+      run: |
+        php test/supplier_price_journal_test.php
+        php test/daily_digest_test.php
