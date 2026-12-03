@@ -270,7 +270,9 @@ while (is_object($row = $db->fetch_object($res))) {
 				print $supplier->getNomUrl(1, 'supplier', 0, 1);
 				break;
 			case 'j.event_type':
-				print dolGetBadge($eventLabels[$row->event_type] ?? $langs->trans('Unknown'), '', $eventBadges[$row->event_type] ?? 'secondary');
+				$eventLabel = $eventLabels[$row->event_type] ?? $langs->trans('Unknown');
+				$eventBadge = $eventBadges[$row->event_type] ?? 'secondary';
+				$badgeParams = array();
 				$before = DynamicPricesSupplierJournal::decodeSnapshot($row->old_snapshot);
 				$after = DynamicPricesSupplierJournal::decodeSnapshot($row->new_snapshot);
 				if ($policy !== null && $before !== null && $after !== null
@@ -278,9 +280,12 @@ while (is_object($row = $db->fetch_object($res))) {
 					$previous = DynamicPricesSupplierJournal::unitPrice($before);
 					$next = DynamicPricesSupplierJournal::unitPrice($after);
 					if ($previous !== null && $next !== null && DynamicPricesSalesPolicy::signalsPurchase($policy, $previous, $next)) {
-						print ' '.dolGetBadge($langs->trans('DynamicPricesCurrentThresholdReached'), '', 'warning');
+						$eventLabel = $langs->trans('DynamicPricesEventThresholdReached', $eventLabel);
+						$eventBadge = 'warning';
+						$badgeParams['attr'] = array('title' => $langs->transnoentities('DynamicPricesCurrentThresholdReached'));
 					}
 				}
+				print dolGetBadge($eventLabel, '', $eventBadge, '', '', $badgeParams);
 				break;
 			case 'j.old_snapshot':
 			case 'j.new_snapshot':

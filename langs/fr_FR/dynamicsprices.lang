@@ -334,4 +334,5 @@ DynamicPricesProposedMinimum=Nouveau minimum HT
 DynamicPricesProposalMargin=Marge HT
 DynamicPricesProposalMarginOnCost=Marge sur coût
 DynamicPricesProposalMarginOnSales=Taux de marque
+DynamicPricesEventThresholdReached=%s · seuil atteint
 DynamicPricesCurrentThresholdReached=Seuil de signalement actuel atteint
