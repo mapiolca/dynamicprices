@@ -332,4 +332,5 @@ DynamicPricesProposedMinimum=New minimum excluding tax
 DynamicPricesProposalMargin=Margin excluding tax
 DynamicPricesProposalMarginOnCost=Margin on cost
 DynamicPricesProposalMarginOnSales=Margin on selling price
+DynamicPricesEventThresholdReached=%s · threshold reached
 DynamicPricesCurrentThresholdReached=Current reporting threshold reached
