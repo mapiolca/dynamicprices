@@ -108,7 +108,7 @@ $back = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?search_keyword=dynamicspric
 $form = new Form($db);
 llxHeader('', $title);
 print load_fiche_titre($title, $back, 'title_setup');
-print dol_get_fiche_head(dynamicspricesAdminPrepareHead(), 'daily_digest', $title, -1, 'logo.png@dynamicsprices');
+print dol_get_fiche_head(dynamicspricesAdminPrepareHead(), 'daily_digest', $title, -1);
 if (!$validSettings || $readError) {
 	print info_admin($langs->trans(!$validSettings ? 'DynamicPricesDigestInvalid' : 'DynamicPricesDigestReadError'), 0, 0, 'warning');
 }
