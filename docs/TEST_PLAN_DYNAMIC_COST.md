@@ -1,5 +1,11 @@
 # Plan de test - Prix de revient DynamicPrices
 
+## Issue 35 — lot A en développement
+
+La recette de l'interrupteur **Prix de vente**, de la préférence par entité, du verrou PriceList et des deux chemins d'écriture des ventes est décrite dans [la validation du lot A](ISSUE_35_LOT_A_VALIDATION.md). Tests automatisés : `php test/sales_management_test.php` ; matrice de gestionnaires natifs : `python3 test/sales_management_native_matrix.py /chemin/depot/dolibarr`.
+
+Les scénarios utilisent du SQL simulé. La validation par seuil et les notifications de l'issue 35 ne font pas partie de ce lot.
+
 ## Installation
 
 - Activer le module.

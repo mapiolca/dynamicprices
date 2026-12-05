@@ -29,6 +29,12 @@ class ActionsDynamicsPrices extends CommonHookActions
 {
 	/** @var DoliDB */
 	public $db;
+	/** @var string */
+	public $error = '';
+	/** @var string[] */
+	public $errors = array();
+	/** @var string[] */
+	public $warnings = array();
 
 	/**
 	 * Constructor.
@@ -51,6 +57,13 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function doActions($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard') && $action === 'dynamicsprices_set_sales_management') {
+			$result = $this->doSalesManagementAction($object);
+			if ($result < 0) {
+				$action = '';
+			}
+			return $result;
+		}
 		dol_syslog(__METHOD__.' - Start doActions with action='.$action, LOG_DEBUG);
 
 		if ($this->isProductCostContext($parameters)) {
@@ -206,6 +219,20 @@ class ActionsDynamicsPrices extends CommonHookActions
 	}
 
 	/**
+	 * @param array<string,mixed> $parameters Native email templates hook parameters
+	 * @return int
+	 */
+	public function emailElementlist($parameters)
+	{
+		global $langs, $user;
+		if (isModEnabled('dynamicsprices') && $user->hasRight('dynamicsprices', 'supplierjournal', 'configure')) {
+			$langs->load('dynamicsprices@dynamicsprices');
+			$this->results['dynamicsprices'] = dol_escape_htmltag($langs->transnoentities('DynamicPricesDailyDigest'));
+		}
+		return 0;
+	}
+
+	/**
 	 * Display DynamicPrices cost block in the native supplier prices tab form.
 	 *
 	 * @param array<string,mixed> $parameters Hook parameters
@@ -216,6 +243,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function formObjectOptions($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard')) {
+			$this->resprints = ($this->resprints ?? '').$this->renderSalesManagement($object, true);
+			return 0;
+		}
 		if (!$this->isProductCostContext($parameters)) {
 			return 0;
 		}
@@ -251,6 +282,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 	 */
 	public function addMoreActionsButtons($parameters, &$object, &$action, $hookmanager)
 	{
+		if ($this->isHookContext($parameters, 'productpricecard')) {
+			print $this->renderSalesManagement($object, false);
+			return 0;
+		}
 		if (!$this->isProductCostContext($parameters)) {
 			return 0;
 		}
@@ -277,6 +312,120 @@ class ActionsDynamicsPrices extends CommonHookActions
 		print $this->renderProductCostBlock(is_object($product) ? $product : $object, $record, false);
 
 		return 0;
+	}
+
+	/**
+	 * Execute the explicit sales-management POST. main.inc.php also checks CSRF.
+	 *
+	 * @param CommonObject $object Current product
+	 * @return int
+	 */
+	private function doSalesManagementAction($object)
+	{
+		global $langs, $user;
+		$langs->load('dynamicsprices@dynamicsprices');
+		if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'write')) {
+			accessforbidden();
+		}
+		$token = GETPOST('token', 'alphanohtml');
+		$managed = GETPOST('managed', 'alpha');
+		if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || $token === ''
+			|| !isset($_SESSION['token']) || !is_string($_SESSION['token']) || !hash_equals($_SESSION['token'], $token)) {
+			accessforbidden($langs->trans('ErrorBadToken'));
+		}
+		if (!in_array($managed, array('0', '1'), true) || !($object instanceof Product) || (int) $object->id <= 0) {
+			accessforbidden();
+		}
+		require_once __DIR__.'/dynamicpricessalesmanagement.class.php';
+		$management = new DynamicPricesSalesManagement($this->db);
+		if ($management->setManaged((int) $object->id, $managed === '1', $user) < 0) {
+			setEventMessages($langs->trans($management->error), null, 'errors');
+			return -1;
+		}
+		setEventMessages($langs->trans('RecordSaved'), null, 'mesgs');
+		header('Location: '.DOL_URL_ROOT.'/product/price.php?id='.((int) $object->id));
+		exit;
+	}
+
+	/**
+	 * Native switch pictograms and a standard POST form; no parallel AJAX field writer.
+	 * Editing a native price shows a read-only row instead of nesting another form.
+	 *
+	 * @param CommonObject $product Current product
+	 * @param bool $asRow Render inside the native edit form
+	 * @return string
+	 */
+	private function renderSalesManagement($product, $asRow)
+	{
+		global $langs, $user;
+		if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !($product instanceof Product)
+			|| (!$user->hasRight('dynamicsprices', 'cost', 'read') && !$user->hasRight('dynamicsprices', 'cost', 'write'))) {
+			return '';
+		}
+		$nativePermission = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
+		if (!checkUserAccessToObject($user, array($nativePermission), $product, 'product&product')) {
+			return '';
+		}
+		$langs->load('dynamicsprices@dynamicsprices');
+		require_once __DIR__.'/dynamicpricessalesmanagement.class.php';
+		$management = new DynamicPricesSalesManagement($this->db);
+		$state = $management->getState($product);
+		$canChange = !$asRow && !$state['locked'] && $user->hasRight('dynamicsprices', 'cost', 'write')
+			&& $user->hasRight($nativePermission, 'creer') && dynamicsprices_can_update_shared_selling_prices('sales_management_ui');
+		$title = $langs->trans('DynamicPricesSalesManagedLabel');
+		$reason = $langs->trans($state['reason']);
+		$showReason = !$state['managed'];
+		$label = dol_escape_htmltag($title);
+		if (!$state['locked'] && !dynamicsprices_can_update_shared_selling_prices('sales_management_ui')) {
+			$reason = $langs->transnoentities('DynamicPricesSalesSharedReadOnly');
+			$form = new Form($this->db);
+			$label = $form->textwithpicto($label, dol_escape_htmltag($reason), 1, 'info', 'valignmiddle', 0, 3, 'dynamicpricessharedsales'.$product->id);
+			$showReason = false;
+		}
+		$icon = img_picto($reason, $state['managed'] ? 'switch_on' : 'switch_off');
+		$label = '<span data-dynamicsprices-sales-label>'.$label.'</span>';
+		$html = $asRow ? '<tr><td class="titlefield">'.$label.'</td><td>' : '<div class="inline-block marginbottomonly" data-dynamicsprices-sales-management>'.$label.' ';
+		if ($canChange) {
+			$html .= '<form class="inline-block" method="POST" action="'.DOL_URL_ROOT.'/product/price.php">';
+			$html .= '<input type="hidden" name="token" value="'.newToken().'">';
+			$html .= '<input type="hidden" name="id" value="'.((int) $product->id).'">';
+			$html .= '<input type="hidden" name="action" value="dynamicsprices_set_sales_management">';
+			$html .= '<input type="hidden" name="managed" value="'.($state['managed'] ? '0' : '1').'">';
+			$html .= '<button type="submit" class="bordertransp nopadding cursorpointer valignmiddle" role="switch" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
+			$html .= $icon.'</button></form>';
+		} else {
+			$html .= '<span role="switch" aria-disabled="true" aria-checked="'.($state['managed'] ? 'true' : 'false').'" aria-label="'.dol_escape_htmltag($title).'">';
+			$html .= $icon.'</span>';
+		}
+		if ($showReason) {
+			$html .= ' <span class="opacitymedium">'.dol_escape_htmltag($reason).'</span>';
+		}
+		$html .= $asRow ? '</td></tr>' : '</div>';
+		if (!$asRow) {
+			// The native view has no hook between the VAT row and the selling prices.
+			// Keep the original form usable if JavaScript or the expected layout is absent.
+			$vatLabel = json_encode($langs->transnoentities('DefaultTaxRate'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+			$html .= '<script>
+				(() => {
+					const control = document.currentScript.previousElementSibling;
+					const fields = document.querySelectorAll(".fichecenter > .underbanner + table.tableforfield");
+					if (!control || fields.length !== 1 || fields[0].closest("form")) return;
+					const vatRow = Array.from(fields[0].rows).find(row => row.cells[0]?.textContent.trim() === '.$vatLabel.');
+					const label = control.querySelector("[data-dynamicsprices-sales-label]");
+					if (!vatRow || !label) return;
+					const row = document.createElement("tr");
+					const labelCell = row.insertCell();
+					labelCell.className = vatRow.cells[0].className;
+					labelCell.append(label);
+					const valueCell = row.insertCell();
+					valueCell.colSpan = Array.from(vatRow.cells).slice(1).reduce((count, item) => count + item.colSpan, 0);
+					vatRow.after(row);
+					valueCell.append(control);
+					control.classList.remove("marginbottomonly");
+				})();
+			</script>';
+		}
+		return $html;
 	}
 
 	/**
@@ -1664,10 +1813,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 			$html .= '<div class="warning">'.dol_escape_htmltag($langs->trans('DynamicPricesInvalidSupplierPricesIgnored', $invalidSupplierPriceCount)).'</div>';
 		}
 		$html .= '<div class="tabsAction right">';
-		$html .= '<a class="button button-small" href="'.$historyUrl.'">'.$langs->trans('DynamicPricesCostHistory').'</a>';
-		$html .= ' <a class="button button-small" href="'.$previewUrl.'">'.$langs->trans('DynamicPricesCostPreview').'</a>';
+		$html .= '<a class="butAction" href="'.$historyUrl.'">'.$langs->trans('DynamicPricesCostHistory').'</a>';
+		$html .= ' <a class="butAction" href="'.$previewUrl.'">'.$langs->trans('DynamicPricesCostPreview').'</a>';
 		if ($this->canUseCost($user, 'write')) {
-			$html .= ' <a class="button button-small" href="'.$recalculateUrl.'">'.$langs->trans('DynamicPricesCostRecalculate').'</a>';
+			$html .= ' <a class="butAction" href="'.$recalculateUrl.'">'.$langs->trans('DynamicPricesCostRecalculate').'</a>';
 		}
 		$html .= '</div>';
 		$html .= '</div>';
