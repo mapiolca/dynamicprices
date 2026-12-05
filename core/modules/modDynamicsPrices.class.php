@@ -34,6 +34,8 @@ include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
  */
 class modDynamicsPrices extends DolibarrModules
 {
+	public const PICTO = 'margin';
+
 	/**
 	 * Constructor. Define names, constants, directories, boxes, permissions
 	 *
@@ -87,7 +89,7 @@ class modDynamicsPrices extends DolibarrModules
 		// If file is in theme/yourtheme/img directory under name object_pictovalue.png, use this->picto='pictovalue'
 		// If file is in module/img directory under name object_pictovalue.png, use this->picto='pictovalue@module'
 		// To use a supported fa-xxx css style of font awesome, use this->picto='xxx'
-		$this->picto = 'margin';
+		$this->picto = self::PICTO;
 
 		// Define some features supported by module (triggers, login, substitutions, menus, css, etc...)
 		$this->module_parts = array(
@@ -720,7 +722,7 @@ class modDynamicsPrices extends DolibarrModules
 	 */
 	public function init($options = '')
 	{
-		global $conf;
+		global $conf, $langs;
 
 		// Create tables of module at module activation
 		//$result = $this->_load_tables('/install/mysql/', 'dynamicsprices');
@@ -798,6 +800,23 @@ class modDynamicsPrices extends DolibarrModules
 				));
 			}
 		}
+
+		$entity = (int) $conf->entity;
+		$langs->load('dynamicsprices@dynamicsprices');
+		$templateHtml = file_get_contents(__DIR__.'/../templates/daily_digest.html');
+		if ($templateHtml === false) {
+			$this->error = $langs->transnoentities('DynamicPricesDigestDefaultTemplateError');
+			return -1;
+		}
+		$emailTemplates = $this->db->prefix().'c_email_templates';
+		$label = $this->db->escape($langs->transnoentities('DynamicPricesDailyDigest'));
+		// An existing default or a previously installed template is an administrator choice.
+		$sql[] = 'INSERT INTO '.$emailTemplates.' (entity, module, type_template, lang, label, defaultfortype, topic, content, datec)'
+			." SELECT ".$entity.", 'dynamicsprices', 'dynamicsprices', '', '".$label."', 1, '__DYNAMICPRICES_TITLE__', '"
+			.$this->db->escape($templateHtml)."', '".$this->db->idate(dol_now())."'"
+			.' WHERE NOT EXISTS (SELECT 1 FROM '.$emailTemplates.' WHERE entity = '.$entity
+			." AND ((type_template = 'dynamicsprices' AND (module = 'dynamicsprices' OR defaultfortype = 1))"
+			." OR (label = '".$label."' AND lang = '')))";
 
 		return $this->_init($sql, $options);
 	}
