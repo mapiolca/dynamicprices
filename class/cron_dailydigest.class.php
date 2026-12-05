@@ -11,6 +11,7 @@ require_once __DIR__.'/dynamicpricesdailydigest.class.php';
  */
 class Cron_DailyDigest
 {
+	private const HTML_PREFIX = '<!-- DYNAMICPRICES_HTML -->';
 	private const SAMPLE_SIZE = 25;
 	private const SEND_BATCH = 5;
 	private const RETRY_INTERVAL = 900;
@@ -234,15 +235,33 @@ class Cron_DailyDigest
 		if ($products) {
 			$summary[] = $outputlangs->transnoentities('DynamicPricesDigestProducts', implode(', ', array_column($products, 'ref')));
 		}
-		$summary[] = dol_buildpath('/dynamicsprices/supplierjournal/list.php', 2);
-		$body = trim(dol_string_nohtmltag(dol_htmlentitiesbr_decode((string) $template->content), 0, 'UTF-8', 1));
-		$subject = trim(str_replace(array("\r", "\n"), ' ', (string) $template->topic));
+		$journalUrl = dol_buildpath('/dynamicsprices/supplierjournal/list.php', 2);
+		$title = $outputlangs->transnoentities('DynamicPricesDailyDigest');
+		$subject = str_replace('__DYNAMICPRICES_TITLE__', $title, (string) $template->topic);
+		$subject = trim(str_replace(array("\r", "\n"), ' ', $subject));
 		if ($subject === '' || dol_strlen($subject) > 255) {
 			throw new RuntimeException('digest_subject');
 		}
-		$report = implode("\n", $summary);
-		$placeholder = '__DYNAMICPRICES_DIGEST__';
-		$body = strpos($body, $placeholder) === false ? trim($body."\n\n".$report) : str_replace($placeholder, $report, $body);
+
+		$content = (string) $template->content;
+		if (strpos($content, '__DYNAMICPRICES_DIGEST_HTML__') !== false) {
+			$report = '<p>'.implode('<br>', array_map('dol_escape_htmltag', $summary)).'</p>';
+			$report .= '<p><a href="'.dol_escape_htmltag($journalUrl).'" style="background-color:#253449; color:#ffffff; display:inline-block; padding:12px 18px; border-radius:6px; text-decoration:none">'
+				.dol_escape_htmltag($outputlangs->transnoentities('DynamicPricesSupplierJournal')).'</a></p>';
+			$body = strtr($content, array(
+				'__DYNAMICPRICES_DIGEST_HTML__' => $report,
+				'__DYNAMICPRICES_TITLE__' => dol_escape_htmltag($title),
+				'__DYNAMICPRICES_LOGO_URL__' => dol_escape_htmltag(dol_buildpath('/dynamicsprices/img/logo.png', 2)),
+			));
+			// Store the format together with the frozen body so retries preserve it.
+			$body = self::HTML_PREFIX.dol_htmlwithnojs($body, 1);
+		} else {
+			$summary[] = $journalUrl;
+			$report = implode("\n", $summary);
+			$body = trim(dol_string_nohtmltag(dol_htmlentitiesbr_decode($content), 0, 'UTF-8', 1));
+			$placeholder = '__DYNAMICPRICES_DIGEST__';
+			$body = strpos($body, $placeholder) === false ? trim($body."\n\n".$report) : str_replace($placeholder, $report, $body);
+		}
 		return array('subject' => $subject, 'body' => $body);
 	}
 
@@ -269,7 +288,13 @@ class Cron_DailyDigest
 		}
 
 		try {
-			$mail = new CMailFile((string) $report->subject, (string) $recipient->email, $from, (string) $report->body);
+			$body = (string) $report->body;
+			$isHtml = str_starts_with($body, self::HTML_PREFIX);
+			if ($isHtml) {
+				$body = substr($body, strlen(self::HTML_PREFIX));
+			}
+			$mail = new CMailFile((string) $report->subject, (string) $recipient->email, $from, $body,
+				array(), array(), array(), '', '', 0, (int) $isHtml);
 		} catch (Throwable $e) {
 			$this->write('UPDATE '.$table." SET status = 'failed', ".$attempt.$where);
 			return;

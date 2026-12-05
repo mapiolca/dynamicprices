@@ -46,6 +46,9 @@ if ($action === 'savedigest') {
 	$input['time'] = GETPOST('send_time', 'alphanohtml', 2);
 	$input['timezone'] = GETPOST('timezone', 'alphanohtml', 2);
 	$input['template'] = GETPOSTINT('template', 2);
+	if ($input['template'] === -1) {
+		$input['template'] = 0;
+	}
 	$input['recipients'] = GETPOST('recipients', 'array', 2) ?: array();
 	$toggle = GETPOST('toggle', 'aZ09', 2);
 	if ($toggle === 'enabled' || $toggle === 'empty') {
@@ -84,6 +87,10 @@ $eligibleIds = array();
 $readError = false;
 try {
 	$templates = $digest->templates($entity);
+	$defaultTemplate = $digest->template($entity, 0);
+	if ($defaultTemplate !== null) {
+		$templates = array(0 => $langs->transnoentities('DynamicPricesDigestDefaultTemplate', $defaultTemplate->label)) + $templates;
+	}
 	foreach ($digest->rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'user WHERE entity = '.$entity
 		." AND statut = 1 AND (fk_soc IS NULL OR fk_soc = 0) AND email <> ''") as $candidate) {
 		$eligibleIds[] = (int) $candidate->rowid;
@@ -115,7 +122,7 @@ if (!$validSettings || $readError) {
 if (!$cron) {
 	print info_admin($langs->trans('DynamicPricesDigestCronInactive'), 0, 0, 'warning');
 }
-print '<p>'.dol_escape_htmltag($langs->trans('DynamicPricesDigestHelp')).'</p>';
+print '<p>'.dol_escape_htmltag($langs->transnoentities('DynamicPricesDigestHelp', $langs->transnoentities('ModuleDynamicsPricesName'))).'</p>';
 print '<form method="post" action="'.dol_escape_htmltag($url).'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="savedigest">';
@@ -137,7 +144,7 @@ print '<tr class="oddeven"><td><label for="recipients">'.$langs->trans('DynamicP
 print $form->select_dolusers($settings['recipients'], 'recipients', 0, null, 0, $eligibleIds ?: array(-1), '', (string) $entity, 0, 0, '', 0, '', 'minwidth200', 1, 0, true);
 print '</td></tr>';
 print '<tr class="oddeven"><td><label for="template">'.$langs->trans('EmailTemplate').'</label></td><td>';
-print $form->selectarray('template', $templates, $settings['template'], 1, 0, 0, '', 0, 0, 0, '', 'minwidth200', 1);
+print $form->selectarray('template', $templates, $settings['template'], isset($templates[0]) ? 0 : 1, 0, 0, '', 0, 0, 0, '', 'minwidth200', 1);
 print ' <a href="'.DOL_URL_ROOT.'/admin/mails_templates.php">'.$langs->trans('EMailTemplates').'</a></td></tr>';
 print '</table></div><div class="center"><button type="submit" class="button">'.$langs->trans('Save').'</button></div></form>';
 
