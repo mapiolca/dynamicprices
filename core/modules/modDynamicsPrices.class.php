@@ -125,6 +125,7 @@ class modDynamicsPrices extends DolibarrModules
 					'ordersuppliercard',
 					'pricesuppliercard',
 					'productpricecard',
+					'emailtemplates',
 				),
 				'entity' => '0',
 			),
@@ -420,6 +421,20 @@ class modDynamicsPrices extends DolibarrModules
 				'status' => 0,
 				'test' => 'isModEnabled("dynamicsprices")',
 				'priority' => 50,
+			),
+			2 => array(
+				'label' => 'DynamicPricesDailyDigest:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_dailydigest.class.php',
+				'objectname' => 'Cron_DailyDigest',
+				'method' => 'sendDailyDigest',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesDigestCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 60,
 			),
 		);
 		/* END MODULEBUILDER CRON */

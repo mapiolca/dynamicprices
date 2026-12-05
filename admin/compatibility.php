@@ -144,7 +144,7 @@ $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?search_keyword=dynamics
 print load_fiche_titre($title, $linkback, 'title_setup');
 
 $head = dynamicspricesAdminPrepareHead();
-print dol_get_fiche_head($head, 'compatibility', $langs->trans('DynamicsPricesSetup'), -1, 'dynamicsprices@dynamicsprices');
+print dol_get_fiche_head($head, 'compatibility', $langs->trans('DynamicsPricesSetup'), -1);
 
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('DynamicPricesCompatibilityEnvironment').'</td></tr>';

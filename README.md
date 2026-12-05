@@ -176,3 +176,13 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 ## Licence
 
 Code sous GPLv3 ou ultérieure.
+
+### Récapitulatif quotidien des tarifs fournisseurs (lot D, 3.1.0 en préparation)
+
+Actualiser le module dans chaque entité concernée pour créer le suivi des rapports et enregistrer la tâche native **Récapitulatif quotidien des tarifs**. Dans les modèles d’e-mails Dolibarr, créer un modèle public de type **Récapitulatif quotidien des tarifs** dans la même entité. Le sujet et le texte du modèle sont utilisés sans reprendre ses destinataires, pièces jointes ni options d’envoi. La synthèse remplace `__DYNAMICPRICES_DIGEST__` ou est ajoutée à la fin du message, en texte simple.
+
+Dans les réglages DynamicPrices, choisir l’heure (08:00 par défaut), le fuseau (celui du serveur par défaut), le modèle et jusqu’à 20 utilisateurs internes de l’entité. Les destinataires doivent disposer des droits de lecture du journal, des fournisseurs, de tous les tiers, des produits et des services. Le récapitulatif couvre les produits et les fournisseurs appartenant à l’entité, y compris les premières observations, les hausses et baisses significatives, les comparaisons impossibles et le nombre de propositions en attente. Il inclut au plus 25 références produit ou service et un lien vers le journal. Une absence de variations ne permet pas de déduire l’état des synchronisations.
+
+L’envoi et la tâche sont désactivés à l’installation. Une fois l’envoi configuré, activer la tâche dans **Travaux planifiés**. Elle contrôle l’heure toutes les cinq minutes par défaut, selon la fréquence effective de l’ordonnanceur Dolibarr. Au premier passage dû, le rapport couvre la période depuis l’heure de coupure de la veille. Ensuite, les passages manqués sont regroupés et une observation arrivée tardivement est rattachée au prochain rapport. Par défaut, une période sans variation ni proposition en attente est enregistrée sans e-mail.
+
+Le résultat et les tentatives sont visibles dans l’onglet du récapitulatif. Une livraison confirmée ne repart pas. Une erreur SMTP confirmée est éligible à une nouvelle tentative au bout de 15 minutes. Une interruption après la prise en charge d’un envoi, ou un résultat que le transport ne confirme pas, est marqué **Incertain** et n’est pas renvoyé automatiquement. Vérifier alors la trace SMTP ou la boîte de réception. Un destinataire dont le droit, le compte ou l’adresse a changé est écarté de cet envoi. Un doublon d’adresse est regroupé au moment de la préparation.

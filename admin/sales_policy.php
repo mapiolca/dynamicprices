@@ -62,7 +62,7 @@ $title = $langs->trans('DynamicPricesSalesPolicy');
 $back = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?search_keyword=dynamicsprices">'.$langs->trans('BackToModuleList').'</a>';
 llxHeader('', $title);
 print load_fiche_titre($title, $back, 'title_setup');
-print dol_get_fiche_head(dynamicspricesAdminPrepareHead(), 'sales_policy', $title, -1, 'logo.png@dynamicsprices');
+print dol_get_fiche_head(dynamicspricesAdminPrepareHead(), 'sales_policy', $title, -1);
 if ($policy === null) {
 	print info_admin($langs->trans('DynamicPricesPolicyInvalid'), 0, 0, 'warning');
 	$policy = DynamicPricesSalesPolicy::DEFAULTS;
