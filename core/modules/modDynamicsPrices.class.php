@@ -436,6 +436,20 @@ class modDynamicsPrices extends DolibarrModules
 				'test' => 'isModEnabled("dynamicsprices")',
 				'priority' => 60,
 			),
+			3 => array(
+				'label' => 'DynamicPricesNotifHubCron:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_notifhub.class.php',
+				'objectname' => 'Cron_NotifHub',
+				'method' => 'sendNotifications',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesNotifHubCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 60,
+			),
 		);
 		/* END MODULEBUILDER CRON */
 		// Example: $this->cronjobs=array(

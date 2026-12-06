@@ -82,3 +82,4 @@ jobs:
       run: |
         php test/supplier_price_journal_test.php
         php test/daily_digest_test.php
+        php test/notifhub_test.php
