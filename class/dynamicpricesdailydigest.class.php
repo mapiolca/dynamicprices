@@ -3,12 +3,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-require_once __DIR__.'/dynamicpricessalespolicy.class.php';
 require_once __DIR__.'/dynamicpricessupplierjournal.class.php';
 
 /**
  * @phpstan-type DigestSettings array{enabled:bool,empty:bool,time:string,timezone:string,template:int,recipients:list<int>}
- * @phpstan-import-type SalesPolicy from DynamicPricesSalesPolicy
  */
 class DynamicPricesDailyDigest
 {
@@ -121,61 +119,11 @@ class DynamicPricesDailyDigest
 		return $this->rows($sql)[0] ?? null;
 	}
 
-	/**
-	 * A digest spans product/service and supplier data. Only an internal account
-	 * in the report's own entity with full native read scope may receive it.
-	 */
+	/** Return a journal recipient with a deliverable email address. */
 	public function recipient(int $entity, int $id): ?User
 	{
-		require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
-		// Native User::fetch() can present a single-entity admin as entity 0.
-		// Check the stored ownership before loading the native rights.
-		if (!$this->rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'user WHERE entity = '.$entity.' AND rowid = '.$id)) {
-			return null;
-		}
-		$recipient = new User($this->db);
-		$result = $recipient->fetch($id, '', '', 0, $entity);
-		if ($result < 0) {
-			throw new RuntimeException('digest_recipient_read');
-		}
-		$now = dol_now();
-		if ($result === 0 || (int) $recipient->statut !== 1 || !empty($recipient->socid)
-			|| ($recipient->datestartvalidity > 0 && $recipient->datestartvalidity > $now)
-			|| ($recipient->dateendvalidity > 0 && $recipient->dateendvalidity < $now)
-			|| !isValidEmail((string) $recipient->email)) {
-			return null;
-		}
-		$recipient->loadRights('', 1);
-		if (!$recipient->hasRight('dynamicsprices', 'supplierjournal', 'read')
-			|| !$recipient->hasRight('fournisseur', 'lire') || !$recipient->hasRight('societe', 'client', 'voir')
-			|| !$recipient->hasRight('produit', 'lire') || !$recipient->hasRight('service', 'lire')) {
-			return null;
-		}
-		return $recipient;
-	}
-
-	/**
-	 * @param SalesPolicy $policy
-	 * @return 'increase'|'decrease'|'anomaly'|'other'
-	 */
-	public static function classify(string $type, ?string $before, ?string $after, array $policy): string
-	{
-		$old = DynamicPricesSupplierJournal::decodeSnapshot($before);
-		$new = DynamicPricesSupplierJournal::decodeSnapshot($after);
-		$previous = $old === null ? null : DynamicPricesSupplierJournal::unitPrice($old);
-		$next = $new === null ? null : DynamicPricesSupplierJournal::unitPrice($new);
-		if ($type === 'delete' || ($old === null && in_array($type, array('create', 'initial'), true) && $next !== null)) {
-			return 'other';
-		}
-		if ($old === null || $new === null || $previous === null || $next === null
-			|| ($old['foreign'] === null ? '' : $old['currency']) !== ($new['foreign'] === null ? '' : $new['currency'])
-			|| ($previous == 0.0 && $next != 0.0)) {
-			return 'anomaly';
-		}
-		if (!DynamicPricesSalesPolicy::signalsPurchase($policy, $previous, $next)) {
-			return 'other';
-		}
-		return $next > $previous ? 'increase' : 'decrease';
+		$recipient = (new DynamicPricesSupplierJournal($this->db))->recipient($entity, $id);
+		return $recipient !== null && isValidEmail((string) $recipient->email) ? $recipient : null;
 	}
 
 	/** @return list<object> */

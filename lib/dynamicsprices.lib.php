@@ -54,6 +54,11 @@ function dynamicspricesAdminPrepareHead()
 		$head[$h][1] = $langs->trans('DynamicPricesDailyDigest');
 		$head[$h][2] = 'daily_digest';
 		$h++;
+
+		$head[$h][0] = dol_buildpath('/dynamicsprices/admin/notifhub.php', 1);
+		$head[$h][1] = $langs->trans('DynamicPricesNotifHub');
+		$head[$h][2] = 'notifhub';
+		$h++;
 	}
 
 	$head[$h][0] = dol_buildpath("/dynamicsprices/admin/compatibility.php", 1);

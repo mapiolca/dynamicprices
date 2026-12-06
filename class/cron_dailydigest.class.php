@@ -211,7 +211,7 @@ class Cron_DailyDigest
 			$events = $this->digest->rows('SELECT j.rowid, j.event_type, j.old_snapshot, j.new_snapshot'.$source.$scope
 				.' AND m.fk_event > '.$cursor.' ORDER BY m.fk_event LIMIT 500');
 			foreach ($events as $event) {
-				$counts[DynamicPricesDailyDigest::classify($event->event_type, $event->old_snapshot, $event->new_snapshot, $policy)]++;
+				$counts[DynamicPricesSupplierJournal::classify($event->event_type, $event->old_snapshot, $event->new_snapshot, $policy)]++;
 				$cursor = (int) $event->rowid;
 			}
 		} while (count($events) === 500);

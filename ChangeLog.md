@@ -1,5 +1,9 @@
 # ChangeLog DynamicsPrices
 
+## 3.1.0 — en préparation
+
+- Notifications facultatives des variations tarifaires via NotifHub, avec quatre niveaux et des destinataires par entité. Actualiser le module, choisir un niveau puis activer la tâche dans les Travaux planifiés. Les reprises de tâche ne dupliquent pas les notifications.
+
 ## 3.0.4 — 2026-10-14
 
 - Actualisation des tarifs dans la transaction native de passage de commande : une erreur de prix empêche la validation de la commande, avec contrôle des droits, de l'entité, des données et des confirmations devenues obsolètes.
