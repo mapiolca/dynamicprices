@@ -268,6 +268,8 @@ class Cron_DailyDigest
 	/** @param DigestSettings $settings */
 	private function deliver(int $entity, array $settings, object $report, object $delivery, int $now): void
 	{
+		global $conf;
+
 		require_once DOL_DOCUMENT_ROOT.'/core/class/CMailFile.class.php';
 
 		$id = (int) $delivery->rowid;
@@ -290,11 +292,25 @@ class Cron_DailyDigest
 		try {
 			$body = (string) $report->body;
 			$isHtml = str_starts_with($body, self::HTML_PREFIX);
+			$uploadDir = '';
 			if ($isHtml) {
 				$body = substr($body, strlen(self::HTML_PREFIX));
+				$logoUrl = dol_escape_htmltag(dol_buildpath('/dynamicsprices/img/logo.png', 2));
+				$logoSource = 'src="'.$logoUrl.'"';
+				$outputDir = $conf->dynamicsprices->multidir_output[$entity] ?? '';
+				if (getDolGlobalString('MAIN_MAIL_ADD_INLINE_IMAGES_IF_DATA') && str_contains($body, $logoSource)
+					&& is_string($outputDir) && $outputDir !== '' && is_readable(__DIR__.'/../img/logo.png')) {
+					$logo = file_get_contents(__DIR__.'/../img/logo.png');
+					$tempDir = $outputDir.'/temp';
+					if ($logo !== false && $logo !== '' && dol_mkdir($tempDir) >= 0 && is_writable($tempDir)) {
+						// CMailFile converts this trusted image to an embedded MIME part.
+						$body = str_replace($logoSource, 'src="data:image/png;base64,'.base64_encode($logo).'"', $body);
+						$uploadDir = $tempDir;
+					}
+				}
 			}
 			$mail = new CMailFile((string) $report->subject, (string) $recipient->email, $from, $body,
-				array(), array(), array(), '', '', 0, (int) $isHtml);
+				array(), array(), array(), '', '', 0, (int) $isHtml, '', '', '', '', 'standard', '', $uploadDir);
 		} catch (Throwable $e) {
 			$this->write('UPDATE '.$table." SET status = 'failed', ".$attempt.$where);
 			return;

@@ -19,6 +19,10 @@ foreach ($includes as $include) {
 	file_put_contents(DOL_DOCUMENT_ROOT.$include, '<?php');
 }
 register_shutdown_function(static function () use ($includes) {
+	if (is_dir(DOL_DOCUMENT_ROOT.'/entity2/temp')) {
+		rmdir(DOL_DOCUMENT_ROOT.'/entity2/temp');
+		rmdir(DOL_DOCUMENT_ROOT.'/entity2');
+	}
 	foreach ($includes as $include) {
 		unlink(DOL_DOCUMENT_ROOT.$include);
 	}
@@ -93,12 +97,13 @@ class CMailFile
 	public object $smtps;
 
 	public function __construct(private string $subject, private string $to, string $from, private string $body, array $files = array(),
-		array $mimes = array(), array $names = array(), string $cc = '', string $bcc = '', int $receipt = 0, private int $html = 0)
+		array $mimes = array(), array $names = array(), string $cc = '', string $bcc = '', int $receipt = 0, private int $html = 0,
+		string $errorsTo = '', string $css = '', string $trackId = '', string $headers = '', string $context = '', string $replyTo = '', private string $uploadDir = '')
 	{
 	}
 	public function sendfile(): bool
 	{
-		self::$calls[] = array($this->to, $this->subject, $this->body, $this->html);
+		self::$calls[] = array($this->to, $this->subject, $this->body, $this->html, $this->uploadDir);
 		$code = array_shift(self::$answers) ?? '250';
 		$this->smtps = (object) array('lastretval' => $code);
 		return $code === '250';
@@ -116,6 +121,7 @@ function dol_strlen(string $str): int { return strlen($str); }
 function dol_htmlentitiesbr_decode(string $str): string { return html_entity_decode($str); }
 function dol_escape_htmltag(string $str): string { return htmlspecialchars($str, ENT_QUOTES, 'UTF-8'); }
 function dol_htmlwithnojs(string $str, int $noSandbox): string { return $str; }
+function dol_mkdir(string $dir): int { return is_dir($dir) ? 0 : (mkdir($dir, 0700, true) ? 1 : -1); }
 function dol_string_nohtmltag(string $str): string { return strip_tags($str); }
 function price2num($value, string $mode): float { return (float) $value; }
 function same($expected, $actual, string $message): void
@@ -265,6 +271,8 @@ if ($sqlite) {
 } else {
 	$other->query("SELECT RELEASE_LOCK($lock)")->closeCursor();
 }
+$settings['MAIN_MAIL_ADD_INLINE_IMAGES_IF_DATA'] = '1';
+$conf->dynamicsprices = (object) array('multidir_output' => array(2 => DOL_DOCUMENT_ROOT.'/entity2'));
 same(0, $job->sendDailyDigest(), 'Entity 2 can send its own report for the same day');
 same('20@example.invalid', CMailFile::$calls[6][0], 'Only the recipient of entity 2 receives its digest');
 same(true, str_contains(CMailFile::$calls[6][2], 'OTHER-ENTITY'), 'Its own product appears in its digest');
@@ -273,7 +281,8 @@ same(0, CMailFile::$calls[0][3], 'Existing custom text remains plain text');
 same(1, CMailFile::$calls[6][3], 'The default newsletter is sent as HTML');
 same(true, str_contains(CMailFile::$calls[6][2], 'max-width:900px'), 'Newsletter keeps its requested maximum width');
 same(true, str_contains(CMailFile::$calls[6][2], 'OTHER-ENTITY &lt;b&gt; &amp; price'), 'Product references are escaped before HTML rendering');
-same(true, str_contains(CMailFile::$calls[6][2], 'https://dolibarr.example.invalid/dynamicsprices/img/logo.png'), 'Logo uses the running instance URL');
+same(true, str_contains(CMailFile::$calls[6][2], 'src="data:image/png;base64,'.base64_encode(file_get_contents(__DIR__.'/../img/logo.png')).'"'), 'The module logo is passed to the native MIME converter');
+same(DOL_DOCUMENT_ROOT.'/entity2/temp', CMailFile::$calls[6][4], 'The MIME converter uses the recipient entity temporary directory');
 same(false, str_contains(CMailFile::$calls[6][2], '__DYNAMICPRICES_'), 'Newsletter placeholders are fully expanded');
 same(0, $job->sendDailyDigest(), 'A replay of the HTML report completes without delivery');
 same(7, count(CMailFile::$calls), 'HTML report is sent once');
