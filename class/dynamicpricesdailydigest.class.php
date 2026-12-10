@@ -64,7 +64,7 @@ class DynamicPricesDailyDigest
 			$ids[(int) $id] = (int) $id;
 		}
 
-		if ($values['enabled'] && (!$ids || $template === 0)) {
+		if ($values['enabled'] && !$ids) {
 			return null;
 		}
 		return array('enabled' => $values['enabled'], 'empty' => $values['empty'], 'time' => $time,
@@ -114,8 +114,9 @@ class DynamicPricesDailyDigest
 	{
 		// Match a public native template of this exact type and entity, independent
 		// of the scheduler account and the native generic-template fallback.
-		$sql = "SELECT topic, content, lang FROM ".MAIN_DB_PREFIX."c_email_templates WHERE entity = ".$entity;
-		$sql .= " AND rowid = ".$id." AND type_template = 'dynamicsprices' AND active = 1 AND private = 0";
+		$sql = "SELECT topic, content, lang, label FROM ".MAIN_DB_PREFIX."c_email_templates WHERE entity = ".$entity;
+		$sql .= " AND type_template = 'dynamicsprices' AND active = 1 AND private = 0";
+		$sql .= $id === 0 ? " AND defaultfortype = 1 ORDER BY rowid LIMIT 1" : " AND rowid = ".$id;
 		return $this->rows($sql)[0] ?? null;
 	}
 

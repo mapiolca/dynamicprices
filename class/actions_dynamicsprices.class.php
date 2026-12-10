@@ -226,8 +226,10 @@ class ActionsDynamicsPrices extends CommonHookActions
 	{
 		global $langs, $user;
 		if (isModEnabled('dynamicsprices') && $user->hasRight('dynamicsprices', 'supplierjournal', 'configure')) {
+			require_once __DIR__.'/../core/modules/modDynamicsPrices.class.php';
 			$langs->load('dynamicsprices@dynamicsprices');
-			$this->results['dynamicsprices'] = dol_escape_htmltag($langs->transnoentities('DynamicPricesDailyDigest'));
+			$this->results['dynamicsprices'] = img_picto('', modDynamicsPrices::PICTO, 'class="pictofixedwidth"')
+				.dol_escape_htmltag($langs->transnoentities('ModuleDynamicsPricesName'));
 		}
 		return 0;
 	}

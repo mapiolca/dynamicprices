@@ -19,6 +19,10 @@ foreach ($includes as $include) {
 	file_put_contents(DOL_DOCUMENT_ROOT.$include, '<?php');
 }
 register_shutdown_function(static function () use ($includes) {
+	if (is_dir(DOL_DOCUMENT_ROOT.'/entity2/temp')) {
+		rmdir(DOL_DOCUMENT_ROOT.'/entity2/temp');
+		rmdir(DOL_DOCUMENT_ROOT.'/entity2');
+	}
 	foreach ($includes as $include) {
 		unlink(DOL_DOCUMENT_ROOT.$include);
 	}
@@ -92,12 +96,14 @@ class CMailFile
 	public string $sendmode = 'smtps';
 	public object $smtps;
 
-	public function __construct(private string $subject, private string $to, string $from, private string $body)
+	public function __construct(private string $subject, private string $to, string $from, private string $body, array $files = array(),
+		array $mimes = array(), array $names = array(), string $cc = '', string $bcc = '', int $receipt = 0, private int $html = 0,
+		string $errorsTo = '', string $css = '', string $trackId = '', string $headers = '', string $context = '', string $replyTo = '', private string $uploadDir = '')
 	{
 	}
 	public function sendfile(): bool
 	{
-		self::$calls[] = array($this->to, $this->subject, $this->body);
+		self::$calls[] = array($this->to, $this->subject, $this->body, $this->html, $this->uploadDir);
 		$code = array_shift(self::$answers) ?? '250';
 		$this->smtps = (object) array('lastretval' => $code);
 		return $code === '250';
@@ -113,6 +119,9 @@ function dol_buildpath(string $path, int $type): string { return 'https://doliba
 function dol_print_date(int $value, string $format, string $zone, Translate $langs): string { return gmdate('Y-m-d H:i', $value); }
 function dol_strlen(string $str): int { return strlen($str); }
 function dol_htmlentitiesbr_decode(string $str): string { return html_entity_decode($str); }
+function dol_escape_htmltag(string $str): string { return htmlspecialchars($str, ENT_QUOTES, 'UTF-8'); }
+function dol_htmlwithnojs(string $str, int $noSandbox): string { return $str; }
+function dol_mkdir(string $dir): int { return is_dir($dir) ? 0 : (mkdir($dir, 0700, true) ? 1 : -1); }
 function dol_string_nohtmltag(string $str): string { return strip_tags($str); }
 function price2num($value, string $mode): float { return (float) $value; }
 function same($expected, $actual, string $message): void
@@ -163,8 +172,8 @@ foreach (array('dynamicprices_supplier_price_log', 'dynamicprices_sale_proposal'
 $pdo->exec("CREATE TABLE $users (rowid integer PRIMARY KEY, entity integer)");
 $pdo->exec("CREATE TABLE $products (rowid integer PRIMARY KEY, entity integer, ref varchar(40))");
 $pdo->exec("CREATE TABLE $suppliers (rowid integer PRIMARY KEY, entity integer)");
-$pdo->exec("CREATE TABLE $templates (rowid integer PRIMARY KEY, entity integer, type_template varchar(32), active integer, private integer, lang varchar(6), topic varchar(255), content text)");
-$pdo->exec("INSERT INTO $templates VALUES (1,1,'dynamicsprices',1,0,'en_US','Daily report','Hello __DYNAMICPRICES_DIGEST__')");
+$pdo->exec("CREATE TABLE $templates (rowid integer PRIMARY KEY, entity integer, type_template varchar(32), active integer, private integer, lang varchar(6), topic varchar(255), content text, label varchar(255), defaultfortype integer)");
+$pdo->exec("INSERT INTO $templates VALUES (1,1,'dynamicsprices',1,0,'en_US','Daily report','Hello __DYNAMICPRICES_DIGEST__','Custom text',0)");
 $pdo->exec("INSERT INTO $users VALUES (17,1), (18,1), (19,1), (20,2)");
 $pdo->exec("INSERT INTO $products VALUES (41,1,'PRODUCT-41'), (42,2,'OTHER-ENTITY')");
 $pdo->exec("INSERT INTO $suppliers VALUES (71,1), (72,2)");
@@ -241,8 +250,12 @@ $input['empty'] = false;
 $settings[DynamicPricesDailyDigest::SETTING] = json_encode($input);
 $now = (int) strtotime('2026-03-29 06:00:00 UTC');
 same(1, $job->sendDailyDigest(), 'A template from another entity is refused');
-$pdo->exec("INSERT INTO $templates VALUES (2,2,'dynamicsprices',1,0,'en_US','Entity 2 report','')");
-$input['template'] = 2;
+$input['template'] = 0;
+$settings[DynamicPricesDailyDigest::SETTING] = json_encode($input);
+same(1, $job->sendDailyDigest(), 'A missing default never falls back to another entity');
+$pdo->prepare("INSERT INTO $templates VALUES (2,2,'dynamicsprices',1,0,'en_US','__DYNAMICPRICES_TITLE__',?,'Default HTML',1)")
+	->execute(array(file_get_contents(__DIR__.'/../core/templates/daily_digest.html')));
+$pdo->exec("UPDATE $products SET ref='OTHER-ENTITY <b> & price' WHERE rowid=42");
 $settings[DynamicPricesDailyDigest::SETTING] = json_encode($input);
 if ($sqlite) {
 	$db->available = false;
@@ -258,10 +271,21 @@ if ($sqlite) {
 } else {
 	$other->query("SELECT RELEASE_LOCK($lock)")->closeCursor();
 }
+$settings['MAIN_MAIL_ADD_INLINE_IMAGES_IF_DATA'] = '1';
+$conf->dynamicsprices = (object) array('multidir_output' => array(2 => DOL_DOCUMENT_ROOT.'/entity2'));
 same(0, $job->sendDailyDigest(), 'Entity 2 can send its own report for the same day');
 same('20@example.invalid', CMailFile::$calls[6][0], 'Only the recipient of entity 2 receives its digest');
 same(true, str_contains(CMailFile::$calls[6][2], 'OTHER-ENTITY'), 'Its own product appears in its digest');
 same(false, str_contains(CMailFile::$calls[6][2], 'PRODUCT-41'), 'Entity 1 data is excluded');
+same(0, CMailFile::$calls[0][3], 'Existing custom text remains plain text');
+same(1, CMailFile::$calls[6][3], 'The default newsletter is sent as HTML');
+same(true, str_contains(CMailFile::$calls[6][2], 'max-width:900px'), 'Newsletter keeps its requested maximum width');
+same(true, str_contains(CMailFile::$calls[6][2], 'OTHER-ENTITY &lt;b&gt; &amp; price'), 'Product references are escaped before HTML rendering');
+same(true, str_contains(CMailFile::$calls[6][2], 'src="data:image/png;base64,'.base64_encode(file_get_contents(__DIR__.'/../img/logo.png')).'"'), 'The module logo is passed to the native MIME converter');
+same(DOL_DOCUMENT_ROOT.'/entity2/temp', CMailFile::$calls[6][4], 'The MIME converter uses the recipient entity temporary directory');
+same(false, str_contains(CMailFile::$calls[6][2], '__DYNAMICPRICES_'), 'Newsletter placeholders are fully expanded');
+same(0, $job->sendDailyDigest(), 'A replay of the HTML report completes without delivery');
+same(7, count(CMailFile::$calls), 'HTML report is sent once');
 same(null, DynamicPricesDailyDigest::validate(array_replace($input, array('time' => '24:00'))), 'Invalid schedule rejected');
 same(null, DynamicPricesDailyDigest::validate(array_replace($input, array('recipients' => array('17,18')))), 'Invalid recipient ID rejected');
 same('failed', Cron_DailyDigest::mailOutcome(false, '', true, true), 'Definitive socket connection failure is retryable');
