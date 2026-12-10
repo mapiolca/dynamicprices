@@ -1,6 +1,6 @@
 # DynamicsPrices
 
-Version courante : 3.0.4.
+Version en préparation : 3.1.0.
 
 ## Présentation
 
@@ -117,7 +117,7 @@ Aucune migration SQL ni modification des permissions n'est nécessaire. Ce corre
 
 #### From a ZIP archive
 
-1. Download the `module_dynamicsprices-3.0.4.zip` archive.
+1. When this version is published as an installable package, download `module_dynamicsprices-3.1.0.zip`.
 2. Deploy it via **Home > Setup > Modules > Deploy an external module**.
 3. Enable the **DynamicsPrices** module in **Setup > Modules/Applications**.
 
@@ -146,6 +146,8 @@ Le recalcul de masse est disponible via `cost_mass_update.php`. Il permet de fil
 
 Les coûts appliqués aux lignes commerciales sont activables explicitement. Tant que `DYNAMICPRICES_COST_USE_FOR_SALES` reste désactivé, les devis, commandes et factures conservent le comportement Dolibarr standard.
 
+Le **Journal des tarifs fournisseurs** affiche les variations observées et récupérées dans l’entité courante. Le journal est accessible sous **Produits** et sous **Services**. Chaque sous-menu affiche les variations de sa rubrique. Après mise à jour, réactiver le module dans les entités concernées pour actualiser les menus natifs. La tâche native **Rattrapage du journal des tarifs fournisseurs** est à activer dans chaque entité concernée pour compléter les triggers et détecter les suppressions confirmées.
+
 ## API et export
 
 Le module expose une API REST dédiée aux coûts DynamicPrices :
@@ -161,6 +163,10 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 
 ## Documentation technique
 
+- [Issue 35 — lot A](docs/ISSUE_35_LOT_A_VALIDATION.md) : interrupteur Prix de vente, préférence par entité, verrou PriceList, installation et preuves de test du patch en développement. La validation par seuil reste au lot C.
+- [Issue 35 — lot B](docs/ISSUE_35_LOT_B_VALIDATION.md) : installation du journal fournisseur, rattrapage et validation.
+- [Issue 35 — lot C](docs/ISSUE_35_LOT_C_VALIDATION.md) : modes, seuils, approbation des ventes et recette.
+- [Issue 35 — surveillance tarifaire](docs/ISSUE_35_PRICE_MONITORING.md) : audit préalable, contrats core/PriceList, architecture proposée et lots de réalisation ; fonctionnalité en préparation.
 - `docs/technical-audit-dynamic-cost.md` : audit initial.
 - `docs/ARCHITECTURE_DYNAMIC_COST.md` : architecture du prix de revient DynamicPrices.
 - `docs/MIGRATION_DYNAMIC_COST.md` : procédure de migration.
@@ -170,3 +176,25 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 ## Licence
 
 Code sous GPLv3 ou ultérieure.
+
+### Récapitulatif quotidien des tarifs fournisseurs (lot D, 3.1.0 en préparation)
+
+Actualiser le module dans chaque entité concernée pour créer le suivi des rapports, enregistrer la tâche native **Récapitulatif quotidien des tarifs** et installer le modèle de courriel natif par défaut. Le modèle public est classé sous le nom traduit du module, **Prix de vente dynamiques**. Son habillage reprend la newsletter Les Métiers du Bâtiment avec une carte fluide de 900 px maximum. Les modèles et sélections existants sont conservés.
+
+Le modèle HTML insère la synthèse via `__DYNAMICPRICES_DIGEST_HTML__`. Le titre traduit et l’URL du logo sont disponibles via `__DYNAMICPRICES_TITLE__` et `__DYNAMICPRICES_LOGO_URL__`. Les modèles personnalisés qui utilisent `__DYNAMICPRICES_DIGEST__`, ou omettent la variable de synthèse, conservent leur envoi en texte simple. L’envoi utilise le sujet et le contenu du modèle sans reprendre ses destinataires, pièces jointes ni options d’envoi.
+
+Dans les réglages DynamicPrices, choisir l’heure (08:00 par défaut), le fuseau (celui du serveur par défaut), le modèle et jusqu’à 20 utilisateurs internes de l’entité. Les destinataires doivent disposer des droits de lecture du journal, des fournisseurs, de tous les tiers, des produits et des services. Le récapitulatif couvre les produits et les fournisseurs appartenant à l’entité, y compris les premières observations, les hausses et baisses significatives, les comparaisons impossibles et le nombre de propositions en attente. Il inclut au plus 25 références produit ou service et un lien vers le journal. Une absence de variations ne permet pas de déduire l’état des synchronisations.
+
+L’envoi et la tâche sont désactivés à l’installation. Une fois l’envoi configuré, activer la tâche dans **Travaux planifiés**. Elle contrôle l’heure toutes les cinq minutes par défaut, selon la fréquence effective de l’ordonnanceur Dolibarr. Au premier passage dû, le rapport couvre la période depuis l’heure de coupure de la veille. Ensuite, les passages manqués sont regroupés et une observation arrivée tardivement est rattachée au prochain rapport. Par défaut, une période sans variation ni proposition en attente est enregistrée sans e-mail.
+
+Le résultat et les tentatives sont visibles dans l’onglet du récapitulatif. Une livraison confirmée ne repart pas. Une erreur SMTP confirmée est éligible à une nouvelle tentative au bout de 15 minutes. Une interruption après la prise en charge d’un envoi, ou un résultat que le transport ne confirme pas, est marqué **Incertain** et n’est pas renvoyé automatiquement. Vérifier alors la trace SMTP ou la boîte de réception. Un destinataire dont le droit, le compte ou l’adresse a changé est écarté de cet envoi. Un doublon d’adresse est regroupé au moment de la préparation.
+
+### Notifications NotifHub (lot E, 3.1.0 en préparation)
+
+L’intégration utilise l’API PHP `NotifHubApi::push()` vérifiée sur NotifHub 1.2.1 (GPL v3 ou ultérieure). NotifHub est facultatif. En son absence ou lorsqu’il est désactivé dans l’entité, le journal des tarifs et le récapitulatif par courriel continuent de fonctionner.
+
+Après actualisation de DynamicPrices dans l’entité, ouvrir l’onglet **Notifications NotifHub** des réglages. Choisir **Désactivé**, **Anomalies seules**, **Anomalies et variations significatives** ou **Toutes les variations**. Les hausses et baisses significatives suivent les seuils de signalement de l’entité. Le niveau Toutes les variations inclut les créations et suppressions de tarifs. Les lignes techniques de référence et de pointage ne déclenchent aucune notification.
+
+Sélectionner jusqu’à 20 utilisateurs internes actifs de l’entité disposant des droits de lecture du journal, des fournisseurs, de tous les tiers, des produits et des services. DynamicPrices vérifie ces droits à chaque passage. Chaque notification cible un utilisateur sélectionné et renvoie vers le journal pour le détail.
+
+Activer la tâche **Notifier les variations de tarifs dans NotifHub** depuis les **Travaux planifiés** de Dolibarr. Le niveau et la tâche sont désactivés à l’installation. Par défaut, la tâche vérifie le journal toutes les cinq minutes, selon la fréquence effective de l’ordonnanceur. L’activation du niveau fixe le point de départ au dernier identifiant du journal dans l’entité. Les entrées suivantes sont traitées par lots, y compris celles provenant du rattrapage. Changer de niveau ne rejoue pas les entrées déjà traitées. Quand NotifHub est temporairement indisponible, la tâche peut reprendre les entrées en attente au retour du module. Repasser par **Désactivé** puis réactiver le niveau fixe un nouveau point de départ.

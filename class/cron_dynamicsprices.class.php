@@ -16,67 +16,60 @@
  */
 
 /**
- *  \file       htdocs/compta/facture/class/facture.class.php
- *  \ingroup    invoice
- *  \brief      File of class to manage invoices
+ * Native scheduled recalculation of DynamicPrices costs and managed sales prices.
  */
 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
 
-
-
 class Cron_DynamicsPrices
 {
-        /**
-     *  Constructor
-     *
-     *  @param  DoliDB      $db         Database handler
-     */
-    public function __construct(DoliDB $db)
-    {
-        global $conf, $langs ;
-        $this->db = $db;
-        //var_dump($db);
-        $this->ismultientitymanaged = 1;
-        $this->isextrafieldmanaged = 1;
-    }
+	/** @var DoliDB */
+	public $db;
+	/** @var string */
+	public $error = '';
+	/** @var string */
+	public $output = '';
 
-    public function updatePrices()
-    {
-        global $db, $conf, $user, $langs;
+	/** @param DoliDB $db Database connection */
+	public function __construct(DoliDB $db)
+	{
+		$this->db = $db;
+	}
 
-        $langs->load("dynamicsprices@dynamicsprices");
-
-        $error = 0;
-
-        try {
-            $db->begin();
-
-            require_once __DIR__.'/../lib/dynamicsprices.lib.php';
-            if (getDolGlobalString('LMDB_COST_PRICE_ONLY')) {
-                $results = update_customer_prices_from_cost_price($db, $user, $langs, $conf);
-            } else {
-                $results = update_customer_prices_from_suppliers($db, $user, $langs, $conf);
-            }
-            
-            //var_dump('$nb_line10 = '.$results.'<br>');
-            $db->commit();
-        } catch (Exception $e) {
-            $db->rollback();
-            dol_syslog("DynamicsPrices CRON ERROR: ".$e->getMessage(), LOG_ERR);
-            $error++;
-        }
-        //var_dump('$error = '.$error.'<br>');
-        //var_dump('$nb_line10 = '.$nb_line.'<br>');
-
-        if ($error) {
-            $this->error = $langs->trans('LMDB_ErrorUpdate').' '.$error;
-            dol_syslog(__METHOD__." end - ".$this->error, LOG_INFO);
-            return 1;
-        }else{
-            $this->output = $langs->trans('LMDB_NbLinesUpdated')." ".$results.".";
-            dol_syslog(__METHOD__." end - ".$this->output, LOG_INFO);
-            return 0;
-        }
-        
-    }
+	/** @return int 0 on success, 1 on failure (native cron contract) */
+	public function updatePrices()
+	{
+		global $conf, $user, $langs;
+		$this->error = '';
+		$this->output = '';
+		$langs->load('dynamicsprices@dynamicsprices');
+		if (!isModEnabled('dynamicsprices')) {
+			return 0;
+		}
+		if (!empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
+			$this->error = $langs->trans('NotEnoughPermissions');
+			return 1;
+		}
+		if ($this->db->begin() <= 0) {
+			$this->error = $langs->trans('DynamicPricesSalesSaveFailed');
+			return 1;
+		}
+		try {
+			require_once __DIR__.'/../lib/dynamicsprices.lib.php';
+			if (getDolGlobalString('LMDB_COST_PRICE_ONLY')) {
+				$result = update_customer_prices_from_cost_price($this->db, $user, $langs, $conf);
+			} else {
+				$result = update_customer_prices_from_suppliers($this->db, $user, $langs, $conf);
+			}
+			if ($result < 0 || $this->db->commit() <= 0) {
+				throw new RuntimeException($langs->trans('DynamicPricesSalesSaveFailed'));
+			}
+		} catch (Throwable $e) {
+			$this->db->rollback();
+			$this->error = $langs->trans('DynamicPricesSalesSaveFailed');
+			dol_syslog(__METHOD__.' '.$e->getMessage(), LOG_ERR);
+			return 1;
+		}
+		$this->output = $langs->trans('LMDB_NbLinesUpdated').' '.$result.'.';
+		return 0;
+	}
 }

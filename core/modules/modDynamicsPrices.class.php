@@ -34,6 +34,8 @@ include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
  */
 class modDynamicsPrices extends DolibarrModules
 {
+	public const PICTO = 'margin';
+
 	/**
 	 * Constructor. Define names, constants, directories, boxes, permissions
 	 *
@@ -76,7 +78,7 @@ class modDynamicsPrices extends DolibarrModules
 		$this->editor_squarred_logo = 'logo.png@dynamicsprices';					// Must be image filename into the module/img directory followed with @modulename. Example: 'myimage.png@dynamicsprices'
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '3.0.4';
+		$this->version = '3.1.0';
 		// Url to the file with your last numberversion of this module
 		$this->url_last_version = 'https://moduleversion.lesmetiersdubatiment.fr/ver.php?m=dynamicprices';
 
@@ -87,7 +89,7 @@ class modDynamicsPrices extends DolibarrModules
 		// If file is in theme/yourtheme/img directory under name object_pictovalue.png, use this->picto='pictovalue'
 		// If file is in module/img directory under name object_pictovalue.png, use this->picto='pictovalue@module'
 		// To use a supported fa-xxx css style of font awesome, use this->picto='xxx'
-		$this->picto = 'margin';
+		$this->picto = self::PICTO;
 
 		// Define some features supported by module (triggers, login, substitutions, menus, css, etc...)
 		$this->module_parts = array(
@@ -124,6 +126,8 @@ class modDynamicsPrices extends DolibarrModules
 				'data' => array(
 					'ordersuppliercard',
 					'pricesuppliercard',
+					'productpricecard',
+					'emailtemplates',
 				),
 				'entity' => '0',
 			),
@@ -406,6 +410,48 @@ class modDynamicsPrices extends DolibarrModules
 			      'test' => 'isModEnabled("dynamicsprices")',
 			      'priority' => 50,
 			  ),
+			1 => array(
+				'label' => 'DynamicPricesSupplierJournalCron:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_supplierjournal.class.php',
+				'objectname' => 'Cron_SupplierJournal',
+				'method' => 'reconcile',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesSupplierJournalCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 50,
+			),
+			2 => array(
+				'label' => 'DynamicPricesDailyDigest:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_dailydigest.class.php',
+				'objectname' => 'Cron_DailyDigest',
+				'method' => 'sendDailyDigest',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesDigestCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 60,
+			),
+			3 => array(
+				'label' => 'DynamicPricesNotifHubCron:dynamicsprices@dynamicsprices',
+				'jobtype' => 'method',
+				'class' => '/dynamicsprices/class/cron_notifhub.class.php',
+				'objectname' => 'Cron_NotifHub',
+				'method' => 'sendNotifications',
+				'parameters' => '',
+				'comment' => $langs->trans('DynamicPricesNotifHubCronHelp'),
+				'frequency' => 5,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => 'isModEnabled("dynamicsprices")',
+				'priority' => 60,
+			),
 		);
 		/* END MODULEBUILDER CRON */
 		// Example: $this->cronjobs=array(
@@ -453,6 +499,21 @@ class modDynamicsPrices extends DolibarrModules
 		$this->rights[$r][1] = 'DynamicPricesCostOverride';
 		$this->rights[$r][4] = 'cost';
 		$this->rights[$r][5] = 'override';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSupplierJournalRead';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'read';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesApproveRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'approve';
+		$r++;
+		$this->rights[$r][0] = $this->numero * 100 + $r;
+		$this->rights[$r][1] = 'DynamicPricesSalesConfigureRight';
+		$this->rights[$r][4] = 'supplierjournal';
+		$this->rights[$r][5] = 'configure';
 		/* END MODULEBUILDER PERMISSIONS */
 
 
@@ -479,6 +540,36 @@ class modDynamicsPrices extends DolibarrModules
 		);
 		*/
 		/* END MODULEBUILDER TOPMENU */
+
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=products,fk_leftmenu=product',
+			'type' => 'left',
+			'titre' => 'DynamicPricesSupplierJournal',
+			'mainmenu' => 'products',
+			'leftmenu' => 'dynamicsprices_supplierjournal_products',
+			'url' => '/dynamicsprices/supplierjournal/list.php?journal_scope=product',
+			'langs' => 'dynamicsprices@dynamicsprices',
+			'position' => 1090,
+			'enabled' => 'isModEnabled("dynamicsprices") && isModEnabled("product")',
+			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && $user->hasRight("produit", "lire")',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=products,fk_leftmenu=service',
+			'type' => 'left',
+			'titre' => 'DynamicPricesSupplierJournal',
+			'mainmenu' => 'products',
+			'leftmenu' => 'dynamicsprices_supplierjournal_services',
+			'url' => '/dynamicsprices/supplierjournal/list.php?journal_scope=service',
+			'langs' => 'dynamicsprices@dynamicsprices',
+			'position' => 1091,
+			'enabled' => 'isModEnabled("dynamicsprices") && isModEnabled("service")',
+			'perms' => '$user->hasRight("dynamicsprices", "supplierjournal", "read") && $user->hasRight("fournisseur", "lire") && $user->hasRight("service", "lire")',
+			'target' => '',
+			'user' => 0,
+		);
+
 
 		/* BEGIN MODULEBUILDER LEFTMENU MYOBJECT */
 		/*
@@ -645,7 +736,7 @@ class modDynamicsPrices extends DolibarrModules
 	 */
 	public function init($options = '')
 	{
-		global $conf;
+		global $conf, $langs;
 
 		// Create tables of module at module activation
 		//$result = $this->_load_tables('/install/mysql/', 'dynamicsprices');
@@ -724,6 +815,23 @@ class modDynamicsPrices extends DolibarrModules
 			}
 		}
 
+		$entity = (int) $conf->entity;
+		$langs->load('dynamicsprices@dynamicsprices');
+		$templateHtml = file_get_contents(__DIR__.'/../templates/daily_digest.html');
+		if ($templateHtml === false) {
+			$this->error = $langs->transnoentities('DynamicPricesDigestDefaultTemplateError');
+			return -1;
+		}
+		$emailTemplates = $this->db->prefix().'c_email_templates';
+		$label = $this->db->escape($langs->transnoentities('DynamicPricesDailyDigest'));
+		// An existing default or a previously installed template is an administrator choice.
+		$sql[] = 'INSERT INTO '.$emailTemplates.' (entity, module, type_template, lang, label, defaultfortype, topic, content, datec)'
+			." SELECT ".$entity.", 'dynamicsprices', 'dynamicsprices', '', '".$label."', 1, '__DYNAMICPRICES_TITLE__', '"
+			.$this->db->escape($templateHtml)."', '".$this->db->idate(dol_now())."'"
+			.' WHERE NOT EXISTS (SELECT 1 FROM '.$emailTemplates.' WHERE entity = '.$entity
+			." AND ((type_template = 'dynamicsprices' AND (module = 'dynamicsprices' OR defaultfortype = 1))"
+			." OR (label = '".$label."' AND lang = '')))";
+
 		return $this->_init($sql, $options);
 	}
 
@@ -779,8 +887,8 @@ class modDynamicsPrices extends DolibarrModules
 	 * Keep already configured cron jobs when the module is activated from another entity.
 	 *
 	 * Dolibarr core checks existing cron jobs with the current entity only. DynamicPrices
-	 * has a single functional scheduled job, so a job already present in any entity must
-	 * be reused instead of creating another copy during a Multicompany activation.
+	 * has one historical global recalculation job. Supplier journal reconciliation
+	 * is scoped to the current entity and must be installed in each entity.
 	 *
 	 * @return void
 	 */
@@ -792,7 +900,8 @@ class modDynamicsPrices extends DolibarrModules
 
 		$moduleName = empty($this->rights_class) ? strtolower($this->name) : $this->rights_class;
 		foreach ($this->cronjobs as $key => $cronjob) {
-			if (!is_array($cronjob) || !$this->doesCronjobAlreadyExistAcrossEntities($cronjob, $moduleName)) {
+			if (!is_array($cronjob) || ($cronjob['method'] ?? '') !== 'updatePrices'
+				|| !$this->doesCronjobAlreadyExistAcrossEntities($cronjob, $moduleName)) {
 				continue;
 			}
 
