@@ -380,6 +380,17 @@ $p = resetSales(); $user->denied = array('dynamicsprices/cost/write');
 expect(publish($p) === 1, 'Mass-update permission can authorize an automatic sales update');
 $p = resetSales(); $db->preferences['1:10'] = 0;
 expect((new Cron_DynamicsPrices($db))->updatePrices() === 0 && !$db->prices && isset($db->costs['1:10']), 'Cron preserves disabled sales and updates costs');
+// A native cron run must honor PriceList in both sales engines while updating cost.
+foreach (array(0, 1) as $fromCost) {
+	$p = resetSales();
+	$globals['LMDB_COST_PRICE_ONLY'] = $fromCost;
+	$modules['pricelist'] = true;
+	$db->tariffs[] = tariff();
+	$cron = new Cron_DynamicsPrices($db);
+	expect($cron->updatePrices() === 0, 'Cron completes with a PriceList lock');
+	expect((float) ($db->costs['1:10']['dynamic_cost_price'] ?? 0) === 88.0, 'Cron updates cost with the PriceList lock');
+	expect(!$db->prices, 'Cron leaves the selling price unchanged with the PriceList lock');
+}
 $p = resetSales(); $db->failContains = 'INSERT INTO '.MAIN_DB_PREFIX.'product_price';
 $cron = new Cron_DynamicsPrices($db);
 expect($cron->updatePrices() !== 0 && !$db->prices && !$db->costs, 'Cron rolls back an observed publication error');
