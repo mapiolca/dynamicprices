@@ -240,3 +240,26 @@ Ces résultats concernent le code existant `b93992b`, sous PHP CLI 8.5.7, avec l
 - PHPStan : aucun exécutable trouvé dans le PATH ni configuration/exécutable versionné dans le module ; non exécuté. Aucun PHP modifié.
 - Aucun accès à une instance déployée, aucune modification de configuration ni envoi d'email/notification. Tests métier réels, MySQL/MariaDB et Multicompany non exécutés.
 - Revue finale des fichiers documentaires modifiés, liens locaux et `git diff --check`.
+
+## Lot F — Validation de la branche d’intégration
+
+Base vérifiée le 2026-12-10 à `0f026a7fc865f63b8a7a438c9abd0c9a6219d0a6` après fusion du [modèle HTML](https://github.com/mapiolca/dynamicprices/pull/42). La référence de départ pour la mise à jour est [la version 3.0.4](https://github.com/mapiolca/dynamicprices/releases/tag/3.0.4), commit `ef65ebc052595361cf70191cfa27d89001621b06`.
+
+### Vérifications exécutées
+
+- Les scripts PHP du dépôt réussissent sous PHP CLI 8.5.7. Le test de soumission fournisseur émet quatre avis de dépréciation liés aux propriétés dynamiques de sa doublure de trigger. Les tests de journal et de récapitulatif tournent sur SQLite, avec envoi simulé.
+- Le test de gestion des ventes passe 178 assertions avec SQL simulé. Il vérifie notamment que le cron recalcule le coût et conserve le prix de vente en présence d’un verrou PriceList, dans chacun des deux moteurs.
+- Les six révisions Dolibarr épinglées dans le [workflow CI](../.github/workflows/php.yml) passent chacune 183 assertions en local sous PHP 8.5.7, avec les classes `HookManager` et `CommonHookActions` natives. La CI ajoute les couples 20/PHP 8.0, 21–22/PHP 8.2, 23–24/PHP 8.3 et 25 alpha/PHP 8.4. Le test simule la base et les objets métier. La référence 25 est une préversion.
+- L’adaptateur NotifHub a également passé le test SQLite avec la classe de l’API de la [version 1.2.1 d’origine](https://github.com/mapiolca/notifhub/releases/tag/1.2.1). PHPStan n’a pas été exécuté, faute d’outillage local configuré.
+- Le journal et l’écran À propos s’ouvrent sur develop. La version affichée est 3.1.0. Cette valeur ne permet pas d’identifier la révision servie. Aucun essai de mise à jour ni nouvel envoi SMTP n’a été réalisé pendant ce passage.
+- Les recettes réelles précédentes sont rattachées à leurs propres commits. Voir [journal et API](https://github.com/mapiolca/dynamicprices/pull/37#issuecomment-7359600908), [modes et seuils](https://github.com/mapiolca/dynamicprices/pull/38#issuecomment-7361425943), [nouvelle proposition après obsolescence](https://github.com/mapiolca/dynamicprices/pull/39#issuecomment-7369371325), [récapitulatif SMTP](https://github.com/mapiolca/dynamicprices/pull/41#issuecomment-7438798669) et [NotifHub](https://github.com/mapiolca/dynamicprices/pull/43#issuecomment-7460738006).
+
+### Recette d’instance avant fusion de la PR #36
+
+| Scénario | Résultat à constater |
+| --- | --- |
+| Mise à jour depuis la 3.0.4 | Sur une copie de recette avec les données et réglages 3.0.4, établir l’état initial en TEST 1 et TEST 2. Déployer le commit candidat, actualiser le module dans les deux entités, puis rejouer l’actualisation. Vérifier les tables, les hooks, les menus, les modèles existants, les tâches activées ou désactivées, les attributions et les réglages. Comparer les coûts existants et le prix de revient natif. |
+| PriceList, kits, liste et cron | Utiliser un produit et un kit fictifs avec des prix publiés connus. Poser un tarif dégressif actif sur le produit à verrouiller, puis effectuer le recalcul ciblé, le recalcul en masse et le lancement natif de la tâche de vente avec un périmètre de recette. Vérifier que le coût est recalculé, que les ventes verrouillées et leur historique restent stables, que l’achat reste modifiable et que le motif du verrou est visible. Retirer le tarif et vérifier la préférence antérieure ainsi que les deux modes de calcul des kits. |
+| Compte associé à la tâche de vente | Le cron de vente actuel refuse un compte sans `cost/massupdate`, comme le confirme le test existant. Ce comportement est à traiter avant de valider l’exécution native indépendante des droits du compte de traçabilité. Les contrôles des parcours interactifs restent à préserver. |
+| Deux connecteurs de recette | Avec deux connecteurs déjà isolés des catalogues réels, consigner leur version et la ligne native ciblée. Écrire une variation, rejouer la même valeur depuis l’autre connecteur, lancer deux rattrapages puis produire une seconde variation réelle. Attendre une entrée pour chaque changement réel, zéro pour les rejeux, et aucune entrée de l’autre entité. Les écritures SQL sans historique peuvent perdre des valeurs intermédiaires et ne permettent pas toujours d’identifier leur origine. |
+| Récapitulatif et NotifHub après intégration | Avec les destinataires de test autorisés, vérifier le modèle HTML et le modèle texte existant, le cloisonnement des deux entités et un rejeu sans doublon. Le logo s’affichait sur ordinateur lors de la recette #42. Sur iPhone, la capture montrait un emplacement d’image cassé et le logo affiché à part. Le traitement MIME de ce cas reste reporté. |

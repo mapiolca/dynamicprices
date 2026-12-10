@@ -44,6 +44,48 @@ jobs:
     # - name: Run test suite
     #   run: composer run-script test
 
+  sales-native-hooks:
+    name: Sales hooks (Dolibarr ${{ matrix.dolibarr }}, PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dolibarr: '20.0.0'
+            ref: 697bf01970740a3339cd99cf055b4428fc5e051c
+            php: '8.0'
+          - dolibarr: '21.0.0'
+            ref: fd970b582a4d8c5779a2958a4e9f4fce225cf085
+            php: '8.2'
+          - dolibarr: '22.0.0'
+            ref: 49b9a6d19f3deb6d410c0e9b3310e95be4ea7710
+            php: '8.2'
+          - dolibarr: '23.0.0'
+            ref: 57a1f05d490a7a80944a8232e9c613e6556d2704
+            php: '8.3'
+          - dolibarr: '24.0.0'
+            ref: 769c7db907099643558e77d7002c109cfda919e5
+            php: '8.3'
+          - dolibarr: '25.0.0-alpha'
+            ref: c8bab280b3c97ebb9cee53198abbd6a63d39c45d
+            php: '8.4'
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: shivammathur/setup-php@bf6b4fbd49ca58e4608c9c89fba0b8d90bd2a39f # 2.35.5
+      with:
+        php-version: ${{ matrix.php }}
+        coverage: none
+    - uses: actions/checkout@v4
+      with:
+        repository: Dolibarr/dolibarr
+        ref: ${{ matrix.ref }}
+        path: dolibarr-hooks
+        sparse-checkout: htdocs/core/class
+        persist-credentials: false
+    - name: Selling price monitoring with the native HookManager
+      run: python3 test/sales_management_native_matrix.py dolibarr-hooks --refs HEAD
+
   supplier-price-journal:
     runs-on: ubuntu-latest
 
