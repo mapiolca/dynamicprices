@@ -319,7 +319,8 @@ if ($phase === 'digest-smtp') {
 	foreach (array(
 		DynamicPricesDailyDigest::SETTING => json_encode($settings),
 		'MAIN_MAIL_SENDMODE' => 'smtps',
-		'MAIN_MAIL_SMTP_SERVER' => '127.0.0.1',
+		// The native socket mailer rejects reserved IP literals before opening the connection.
+		'MAIN_MAIL_SMTP_SERVER' => 'localhost',
 		'MAIN_MAIL_SMTP_PORT' => (string) $smtpPort,
 		'MAIN_MAIL_EMAIL_FROM' => 'dolibarr@example.test',
 	) as $key => $value) {
