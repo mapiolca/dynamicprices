@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify', 'digest-smtp'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -277,6 +277,67 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 			&& (int) $preference->fk_user_modif === $author, 'Incorrect switch preference or author for fixture product '.$fixtureId);
 	}
 	print "Sale switch: re-enable published once, and the locked preference and author were preserved.\n";
+	exit;
+}
+
+if ($phase === 'digest-smtp') {
+	require_once DOL_DOCUMENT_ROOT.'/cron/class/cronjob.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modService.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modSociete.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/dynamicpricesdailydigest.class.php';
+
+	checkActivationUpgrade(!isModEnabled('notifhub'), 'The SMTP scenario requires a fresh installation without NotifHub.');
+	$serviceModule = new modService($db);
+	$thirdPartyModule = new modSociete($db);
+	checkActivationUpgrade((isModEnabled('service') || $serviceModule->init() === 1)
+		&& (isModEnabled('societe') || $thirdPartyModule->init() === 1), 'Cannot register the native recipient permissions.');
+	$prefix = MAIN_DB_PREFIX;
+	activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 531), (1, 93002, 262)');
+	activationQuery('UPDATE '.$prefix."user SET email = 'digest-recipient@example.test' WHERE rowid = 93002 AND entity = 1");
+	$digest = new DynamicPricesDailyDigest($db);
+	checkActivationUpgrade($digest->recipient(1, 93002) !== null, 'The fixture recipient does not have the journal rights.');
+
+	$settings = array_replace(DynamicPricesDailyDigest::defaults(), array(
+		'enabled' => true, 'time' => '00:00', 'timezone' => 'UTC', 'recipients' => array(93002),
+	));
+	$window = DynamicPricesDailyDigest::window(dol_now(), $settings, null);
+	checkActivationUpgrade($window !== null, 'Cannot calculate the daily cutoff.');
+	$eventDate = $db->idate($window['end'] - 60);
+	activationQuery('UPDATE '.$prefix."dynamicprices_supplier_price_log SET date_creation = '".$eventDate."'"
+		." WHERE entity = 1 AND fk_supplier_price = 93201 AND event_type IN ('increase', 'decrease')");
+	$template = file_get_contents(DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/core/templates/daily_digest.html');
+	checkActivationUpgrade(is_string($template) && $template !== '', 'Cannot load the module email template.');
+	activationQuery('UPDATE '.$prefix."c_email_templates SET topic = '__DYNAMICPRICES_TITLE__', content = '".$db->escape($template)."'"
+		." WHERE entity = 1 AND type_template = 'dynamicsprices' AND defaultfortype = 1");
+
+	$smtpPort = (int) getenv('DYNAMICPRICES_RECIPE_SMTP_PORT');
+	checkActivationUpgrade($smtpPort > 0 && $smtpPort <= 65535, 'The test requires its local SMTP sink.');
+	foreach (array(
+		DynamicPricesDailyDigest::SETTING => json_encode($settings),
+		'MAIN_MAIL_SENDMODE' => 'smtps',
+		'MAIN_MAIL_SMTP_SERVER' => '127.0.0.1',
+		'MAIN_MAIL_SMTP_PORT' => (string) $smtpPort,
+		'MAIN_MAIL_EMAIL_FROM' => 'dolibarr@example.test',
+	) as $key => $value) {
+		checkActivationUpgrade(dolibarr_set_const($db, $key, $value, 'chaine', 0, '', 1) > 0, 'Failed to set the isolated SMTP parameter '.$key);
+	}
+
+	$schedule = $db->fetch_object(activationQuery('SELECT rowid FROM '.$prefix."cronjob WHERE entity = 1 AND module_name = 'dynamicsprices' AND methodename = 'sendDailyDigest'"));
+	checkActivationUpgrade(is_object($schedule), 'Cannot find the native digest job.');
+	activationQuery('UPDATE '.$prefix.'cronjob SET status = 1 WHERE rowid = '.((int) $schedule->rowid));
+	$job = new Cronjob($db);
+	checkActivationUpgrade(!$user->hasRight('dynamicsprices', 'supplierjournal', 'read'), 'The scheduler must not inherit the recipient right.');
+	for ($run = 1; $run <= 2; $run++) {
+		checkActivationUpgrade($job->fetch((int) $schedule->rowid) > 0, 'Cannot load the native digest job.');
+		checkActivationUpgrade($job->run_jobs($user->login) > 0 && (string) $job->lastresult === '0',
+			'The native digest job failed on pass '.$run.': '.$job->error.' '.$job->lastoutput);
+		$deliveries = activationQuery('SELECT fk_user, status, attempts FROM '.$prefix.'dynamicprices_digest_delivery WHERE entity = 1');
+		$delivery = $db->fetch_object($deliveries);
+		checkActivationUpgrade($db->num_rows($deliveries) === 1 && (int) $delivery->fk_user === 93002
+			&& $delivery->status === 'sent' && (int) $delivery->attempts === 1,
+			'The digest must record just one SMTP delivery after pass '.$run.'.');
+	}
+	print "Native daily digest: two runs, one SMTP delivery and no NotifHub.\n";
 	exit;
 }
 
