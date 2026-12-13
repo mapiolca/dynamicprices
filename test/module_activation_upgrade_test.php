@@ -185,6 +185,13 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 	checkActivationUpgrade((float) $purchase->price === 60.0, 'PriceList must not prevent the purchase write.');
 	$recalculated = $db->fetch_object(activationQuery('SELECT dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost WHERE entity = 1 AND fk_product = 93100'));
 	checkActivationUpgrade((float) $recalculated->dynamic_cost_price === 50.0, 'A second supplier write in the same run must recalculate the cost from both purchase tariffs.');
+	$kits = activationQuery('SELECT fk_product, dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost WHERE entity = 1 AND fk_product IN (93101, 93103) ORDER BY fk_product');
+	foreach (array(93101 => 100.0, 93103 => 300.0) as $kitId => $cost) {
+		$kit = $db->fetch_object($kits);
+		checkActivationUpgrade(is_object($kit) && (int) $kit->fk_product === $kitId && (float) $kit->dynamic_cost_price === $cost, 'The purchase change did not propagate to kit '.$kitId);
+	}
+	$events = activationQuery('SELECT revision FROM '.$prefix."dynamicprices_supplier_price_log WHERE entity = 1 AND fk_supplier_price = 93201 AND event_type NOT IN ('baseline', 'checkpoint')");
+	checkActivationUpgrade($db->num_rows($events) === 3, 'Only the three real price changes should be visible after both writes in the same process.');
 	$sale = activationQuery('SELECT price FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100');
 	checkActivationUpgrade($db->num_rows($sale) === 1 && (float) $db->fetch_object($sale)->price === 31.0, 'The purchase writes must preserve the locked sales history.');
 	print "Supplier journal: real RexelSync writer, native REST replay, two reconciliations and entity isolation verified.\n";
