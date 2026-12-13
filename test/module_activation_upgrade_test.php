@@ -335,7 +335,8 @@ if ($phase === 'digest-smtp') {
 		$delivery = $db->fetch_object($deliveries);
 		checkActivationUpgrade($db->num_rows($deliveries) === 1 && (int) $delivery->fk_user === 93002
 			&& $delivery->status === 'sent' && (int) $delivery->attempts === 1,
-			'The digest must record just one SMTP delivery after pass '.$run.'.');
+			'Expected one recorded SMTP delivery after pass '.$run.'. Job: '.trim((string) $job->lastoutput)
+			.' Rows: '.$db->num_rows($deliveries).'. Status: '.($delivery->status ?? 'absent').'. Attempts: '.($delivery->attempts ?? 0));
 	}
 	print "Native daily digest: two runs, one SMTP delivery and no NotifHub.\n";
 	exit;
