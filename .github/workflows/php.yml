@@ -165,6 +165,7 @@ jobs:
           grep -oiE '<span class="error">[^<]*|Failed to (connect|select)[^<]*|Parameter action=set not defined|Unknown option[^<]*' "$RUNNER_TEMP/dynamicprices-install.html" || true
           exit 1
         fi
+        (cd "$install_root/install" && php step5.php "" "" en_US set fixture-bootstrap 'Dolibarr-CI-install-fixture!' 'Dolibarr-CI-install-fixture!' 1 > "$RUNNER_TEMP/dynamicprices-install-final.html")
         ln -s "$PWD/dynamicprices-3.0.4" "$install_root/custom/dynamicsprices"
         php test/module_activation_upgrade_test.php seed
         unlink "$install_root/custom/dynamicsprices"
