@@ -113,17 +113,12 @@ jobs:
         repository: Dolibarr/dolibarr
         ref: 769c7db907099643558e77d7002c109cfda919e5
         path: dolibarr-test
-        sparse-checkout: |
-          htdocs/core/db
-          htdocs/core/lib
-          htdocs/core/modules
-          htdocs/core/triggers
+        sparse-checkout: htdocs
 
     - uses: actions/checkout@v4
       with:
         ref: ef65ebc052595361cf70191cfa27d89001621b06
         path: dynamicprices-3.0.4
-        sparse-checkout: sql
         persist-credentials: false
 
     - name: Supplier journal integration on MariaDB
@@ -137,3 +132,31 @@ jobs:
         php test/supplier_price_journal_test.php
         php test/daily_digest_test.php
         php test/notifhub_test.php
+
+        export DYNAMICPRICES_RECIPE_DB_PORT="${{ job.services.mariadb.ports[3306] }}"
+        export DYNAMICPRICES_RECIPE_DATA="$RUNNER_TEMP/dynamicprices-documents"
+        install_root="$PWD/dolibarr-test/htdocs"
+        mkdir -p "$DYNAMICPRICES_RECIPE_DATA" "$install_root/custom"
+        cat > "$install_root/conf/conf.php" <<'PHP'
+        <?php
+        $dolibarr_main_url_root = 'http://127.0.0.1';
+        $dolibarr_main_document_root = dirname(__DIR__);
+        $dolibarr_main_data_root = getenv('DYNAMICPRICES_RECIPE_DATA');
+        $dolibarr_main_db_host = '127.0.0.1';
+        $dolibarr_main_db_port = getenv('DYNAMICPRICES_RECIPE_DB_PORT');
+        $dolibarr_main_db_type = 'mysqli';
+        $dolibarr_main_db_name = 'dynamicprices_test';
+        $dolibarr_main_db_user = getenv('SUPPLIER_JOURNAL_TEST_USER');
+        $dolibarr_main_db_pass = getenv('SUPPLIER_JOURNAL_TEST_PASSWORD');
+        $dolibarr_main_db_prefix = 'dp_instance_';
+        $dolibarr_main_db_character_set = 'utf8mb4';
+        $dolibarr_main_db_collation = 'utf8mb4_unicode_ci';
+        $dolibarr_main_authentication = 'dolibarr';
+        $dolibarr_main_prod = 0;
+        PHP
+        (cd "$install_root/install" && php step2.php set en_US > "$RUNNER_TEMP/dynamicprices-install.html")
+        ln -s "$PWD/dynamicprices-3.0.4" "$install_root/custom/dynamicsprices"
+        php test/module_activation_upgrade_test.php seed
+        unlink "$install_root/custom/dynamicsprices"
+        ln -s "$PWD" "$install_root/custom/dynamicsprices"
+        php test/module_activation_upgrade_test.php upgrade
