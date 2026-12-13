@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -116,6 +116,41 @@ const ACTIVATION_ENTITIES = array(1, 2);
 $user = new User($db);
 activationQuery('INSERT IGNORE INTO '.MAIN_DB_PREFIX."user (rowid, login, entity, admin, statut) VALUES (93001, 'dynamicprices-ci', 0, 0, 1)");
 checkActivationUpgrade($user->fetch(93001) > 0, 'Cannot load the fixture user.');
+
+if ($phase === 'mass-seed') {
+	$fixtureHash = password_hash('DynamicPrices-CI-fixture-2026!', PASSWORD_BCRYPT);
+	activationQuery('INSERT INTO '.MAIN_DB_PREFIX."user (rowid, login, entity, admin, statut, pass_crypted) VALUES
+		(93002, 'dynamicprices-mass-ci', 1, 0, 1, '".$db->escape($fixtureHash)."'),
+		(93003, 'dynamicprices-admin-ci', 1, 1, 1, '".$db->escape($fixtureHash)."')");
+	activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 45000203)');
+	dolibarr_set_const($db, 'MAIN_SECURITY_CSRF_WITH_TOKEN', '1', 'chaine', 0, '', 1);
+	dolibarr_set_const($db, 'DYNAMICPRICES_COST_SOURCE_PRIORITY', 'supplier_average', 'chaine', 0, '', 1);
+	activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'pricelist (entity, fk_product, from_qty, price, fk_user_creation) VALUES (1, 93100, 5, 25, 93002)');
+	activationQuery('UPDATE '.MAIN_DB_PREFIX."product_fournisseur_price SET price = 30, unitprice = 30 WHERE entity = 1 AND ref_fourn = 'DP-CRON-BUY-CI'");
+	exit;
+}
+
+if ($phase === 'mass-before' || $phase === 'mass-after') {
+	$expectedCost = $phase === 'mass-before' ? 20.0 : 30.0;
+	$prefix = MAIN_DB_PREFIX;
+	$result = activationQuery('SELECT entity, fk_product, dynamic_cost_price, fk_user_modif FROM '.$prefix.'dynamicprices_product_cost ORDER BY fk_product');
+	checkActivationUpgrade($db->num_rows($result) === 2, 'The mass action changed the set of DynamicPrices costs.');
+	foreach (array(93100 => $expectedCost, 93101 => $expectedCost * 2) as $productId => $cost) {
+		$row = $db->fetch_object($result);
+		checkActivationUpgrade((int) $row->entity === 1 && (int) $row->fk_product === $productId && (float) $row->dynamic_cost_price === $cost, 'Unexpected mass recalculation result for '.$productId);
+		if ($phase === 'mass-after') {
+			checkActivationUpgrade((int) $row->fk_user_modif === 93002, 'The authorized account must be recorded as the actor.');
+		}
+	}
+	$history = activationQuery('SELECT price FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100');
+	checkActivationUpgrade($db->num_rows($history) === 1 && (float) $db->fetch_object($history)->price === 31.0, 'Cost recalculation changed the locked sales history.');
+	$native = $db->fetch_object(activationQuery('SELECT price, cost_price FROM '.$prefix.'product WHERE entity = 1 AND rowid = 93100'));
+	checkActivationUpgrade((float) $native->price === 31.0 && (float) $native->cost_price === 7.0, 'Cost recalculation changed a native price.');
+	if ($phase === 'mass-after') {
+		print "Mass cost update: actual costs, actor and PriceList-protected selling history confirmed.\n";
+	}
+	exit;
+}
 
 if ($phase === 'cron') {
 	verifyNativeSalesCron($user);

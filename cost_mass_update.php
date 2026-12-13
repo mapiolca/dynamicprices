@@ -62,7 +62,7 @@ $langs->loadLangs(array('dynamicsprices@dynamicsprices', 'products'));
 if (!isModEnabled('dynamicsprices')) {
 	accessforbidden();
 }
-if (empty($user->admin) && !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
+if (!empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
 	accessforbidden();
 }
 
@@ -220,7 +220,8 @@ if ($action === 'export_csv') {
 }
 
 if ($action === 'confirm') {
-	if (GETPOST('token', 'alphanohtml') === '') {
+	$token = GETPOST('token', 'alphanohtml', 2);
+	if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $token === '' || !hash_equals(currentToken(), $token)) {
 		accessforbidden($langs->trans('ErrorBadToken'));
 	}
 	$products = dynamicspricesCostMassFetchProducts($db, $filters);

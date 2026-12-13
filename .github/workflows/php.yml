@@ -146,7 +146,7 @@ jobs:
         mkdir -p "$DYNAMICPRICES_RECIPE_DATA" "$install_root/custom"
         cat > "$install_root/conf/conf.php" <<'PHP'
         <?php
-        $dolibarr_main_url_root = 'http://127.0.0.1';
+        $dolibarr_main_url_root = 'http://127.0.0.1:8123';
         $dolibarr_main_document_root = dirname(__DIR__);
         $dolibarr_main_data_root = getenv('DYNAMICPRICES_RECIPE_DATA');
         $dolibarr_main_db_host = '127.0.0.1';
@@ -172,3 +172,12 @@ jobs:
         php test/module_activation_upgrade_test.php upgrade
         ln -s "$PWD/pricelist-test" "$install_root/custom/pricelist"
         php test/module_activation_upgrade_test.php cron
+        php test/module_activation_upgrade_test.php mass-seed
+        php -S 127.0.0.1:8123 -t "$install_root" > "$RUNNER_TEMP/dynamicprices-server.log" 2>&1 &
+        server_pid=$!
+        trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+        curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8123/index.php >/dev/null
+        if ! python3 test/dolibarr_mass_update_http.py; then
+          tail -40 "$RUNNER_TEMP/dynamicprices-server.log"
+          exit 1
+        fi
