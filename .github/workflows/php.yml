@@ -121,6 +121,13 @@ jobs:
         path: dynamicprices-3.0.4
         persist-credentials: false
 
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/pricelist
+        ref: 7bc49bba7f04fd331447ea93323def9d10e4cdc7
+        path: pricelist-test
+        persist-credentials: false
+
     - name: Supplier journal integration on MariaDB
       env:
         SUPPLIER_JOURNAL_TEST_CORE: dolibarr-test/htdocs
@@ -163,3 +170,5 @@ jobs:
         unlink "$install_root/custom/dynamicsprices"
         ln -s "$PWD" "$install_root/custom/dynamicsprices"
         php test/module_activation_upgrade_test.php upgrade
+        ln -s "$PWD/pricelist-test" "$install_root/custom/pricelist"
+        php test/module_activation_upgrade_test.php cron

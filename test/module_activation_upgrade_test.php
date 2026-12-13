@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -49,10 +49,78 @@ function readActivationSchedule(): array
 	return $schedule;
 }
 
+function verifyNativeSalesCron(User $user): void
+{
+	global $db, $conf;
+
+	require_once DOL_DOCUMENT_ROOT.'/cron/class/cronjob.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/pricelist/core/modules/modPriceList.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/dynamicpricessalesmanagement.class.php';
+
+	$priceList = new modPriceList($db);
+	checkActivationUpgrade($priceList->init() === 1 && isModEnabled('pricelist'), 'Cannot activate PriceList: '.$priceList->error);
+	checkActivationUpgrade(!$user->hasRight('dynamicsprices', 'cost', 'massupdate') && !$user->hasRight('produit', 'creer'), 'The cron account must lack sale and mass recalculation rights.');
+	$prefix = MAIN_DB_PREFIX;
+	activationQuery("INSERT INTO ".$prefix."product (rowid, entity, ref, label, price, price_ttc, price_min, cost_price, tosell) VALUES
+		(93100, 1, 'DP-CRON-CI', 'Article de recette', 31, 31, 20, 7, 1),
+		(93101, 1, 'DP-KIT-CI', 'Kit de recette', 99, 99, 60, 9, 1),
+		(93102, 2, 'DP-FOREIGN-CI', 'Article de l’autre entité', 61, 61, 30, 11, 1)");
+	activationQuery("INSERT INTO ".$prefix."product_association (fk_product_pere, fk_product_fils, qty) VALUES (93101, 93100, 2)");
+	activationQuery("INSERT INTO ".$prefix."societe (rowid, entity, nom, fournisseur) VALUES (93100, 1, 'Fournisseur de recette', 1)");
+	activationQuery("INSERT INTO ".$prefix."product_fournisseur_price (entity, fk_product, fk_soc, ref_fourn, quantity, unitprice, price, tva_tx, status)
+		VALUES (1, 93100, 93100, 'DP-CRON-BUY-CI', 1, 20, 20, 0, 1)");
+	activationQuery("INSERT INTO ".$prefix."product_price (entity, fk_product, date_price, price_level, price, price_ttc, price_min, price_min_ttc)
+		VALUES (1, 93100, NOW(), 1, 31, 31, 20, 20), (1, 93101, NOW(), 1, 99, 99, 60, 60)");
+	activationQuery("INSERT INTO ".$prefix."pricelist (entity, fk_product, from_qty, price, fk_user_creation)
+		VALUES (1, 93100, 5, 25, ".((int) $user->id).")");
+	activationQuery("INSERT INTO ".$prefix."c_coefprice (entity, code_commercial_category, pricelevel, targetrate, minrate)
+		VALUES (1, '', 1, 25, 0)");
+	activationQuery("INSERT INTO ".$prefix."dynamicprices_sales_management (entity, fk_product, managed, date_creation, fk_user_creat, fk_user_modif)
+		VALUES (1, 93100, 1, NOW(), ".((int) $user->id).", ".((int) $user->id).")");
+
+	$product = new Product($db);
+	checkActivationUpgrade($product->fetch(93100) > 0, 'Cannot load the fictitious article.');
+	$management = new DynamicPricesSalesManagement($db);
+	checkActivationUpgrade($management->getState($product)['reason'] === 'DynamicPricesSalesLockedPriceList', 'The PriceList quantity rule must lock sales.');
+	$schedule = readActivationSchedule();
+	checkActivationUpgrade((int) $schedule['entity'] === 1, 'A different entity owns the fixture job.');
+	activationQuery('UPDATE '.$prefix.'cronjob SET status = 1 WHERE rowid = '.((int) $schedule['rowid']));
+	dolibarr_set_const($db, 'DYNAMICPRICES_COST_ENABLE', '1', 'yesno', 1, '', 1);
+	$job = new Cronjob($db);
+	foreach (array(0 => 62.0, 1 => 50.0) as $fromCost => $kitSale) {
+		dolibarr_set_const($db, 'LMDB_COST_PRICE_ONLY', (string) $fromCost, 'yesno', 0, '', 1);
+		dolibarr_set_const($db, 'LMDB_KIT_PRICE_FROM_COMPONENTS', (string) (1 - $fromCost), 'yesno', 0, '', 1);
+		checkActivationUpgrade($job->fetch((int) $schedule['rowid']) > 0, 'Cannot load the native sales job.');
+		$result = $job->run_jobs($user->login);
+		checkActivationUpgrade($result > 0 && (string) $job->lastresult === '0', 'The native sales job failed: '.$job->error);
+
+		$costs = activationQuery('SELECT entity, fk_product, dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost ORDER BY fk_product');
+		checkActivationUpgrade($db->num_rows($costs) === 2, 'The job must recalculate only the article and kit in its own entity.');
+		foreach (array(93100 => 20.0, 93101 => 40.0) as $id => $expectedCost) {
+			$row = $db->fetch_object($costs);
+			checkActivationUpgrade((int) $row->entity === 1 && (int) $row->fk_product === $id && (float) $row->dynamic_cost_price === $expectedCost, 'Unexpected DynamicPrices cost for '.$id);
+		}
+		$locked = activationQuery('SELECT price FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100');
+		checkActivationUpgrade($db->num_rows($locked) === 1 && (float) $db->fetch_object($locked)->price === 31.0, 'The locked sales history was changed.');
+		$kit = $db->fetch_object(activationQuery('SELECT price, fk_user_author FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93101 ORDER BY rowid DESC LIMIT 1'));
+		checkActivationUpgrade((float) $kit->price === $kitSale && (int) $kit->fk_user_author === (int) $user->id, 'The kit sale or its cron actor is incorrect.');
+	}
+
+	activationQuery('DELETE FROM '.$prefix.'pricelist WHERE entity = 1 AND fk_product = 93100');
+	checkActivationUpgrade($management->getState($product)['managed'], 'Removing the tariff must restore the prior preference.');
+	print "Native sales cron: PriceList lock, two kit modes, job actor without business rights and entity isolation verified.\n";
+}
+
 const ACTIVATION_ENTITIES = array(1, 2);
 $user = new User($db);
 activationQuery('INSERT IGNORE INTO '.MAIN_DB_PREFIX."user (rowid, login, entity, admin, statut) VALUES (93001, 'dynamicprices-ci', 0, 0, 1)");
 checkActivationUpgrade($user->fetch(93001) > 0, 'Cannot load the fixture user.');
+
+if ($phase === 'cron') {
+	verifyNativeSalesCron($user);
+	exit;
+}
 
 if ($phase === 'seed') {
 	foreach (ACTIVATION_ENTITIES as $entity) {
