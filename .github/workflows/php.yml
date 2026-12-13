@@ -215,7 +215,7 @@ jobs:
         code = path.read_text()
         code = code.replace(
             "$status = self::mailOutcome(",
-            "error_log('Fixture SMTP response: '.var_export($result === true, true).' code='.$smtpCode.' mode='.$mail->sendmode); $status = self::mailOutcome(",
+            "error_log('Fixture SMTP response: '.var_export($result === true, true).' code='.$smtpCode.' mode='.$mail->sendmode.' error='.json_encode($mail->error)); $status = self::mailOutcome(",
         )
         code = code.replace(
             "$status = 'uncertain';",
@@ -223,7 +223,10 @@ jobs:
         )
         path.write_text(code)
         PY
-        php test/module_activation_upgrade_test.php digest-smtp
+        if ! php test/module_activation_upgrade_test.php digest-smtp; then
+          curl -fsS "$mailpit/api/v1/messages" | jq '{total}'
+          exit 1
+        fi
         curl -fsS "$mailpit/api/v1/messages" | jq -e '
           .total == 1 and (.messages | length) == 1
           and (.messages[0].To | map(.Address)) == ["digest-recipient@example.test"]
