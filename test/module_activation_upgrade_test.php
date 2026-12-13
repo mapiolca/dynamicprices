@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -116,6 +116,64 @@ const ACTIVATION_ENTITIES = array(1, 2);
 $user = new User($db);
 activationQuery('INSERT IGNORE INTO '.MAIN_DB_PREFIX."user (rowid, login, entity, admin, statut) VALUES (93001, 'dynamicprices-ci', 0, 0, 1)");
 checkActivationUpgrade($user->fetch(93001) > 0, 'Cannot load the fixture user.');
+
+if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modProduct.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modApi.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/rexelsync/class/rexelsync.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/cron_supplierjournal.class.php';
+
+	$prefix = MAIN_DB_PREFIX;
+	$journalCron = new Cron_SupplierJournal($db);
+	$rexelsync = new RexelSync($db);
+	// Exercise the real Dolibarr writer; the remote Rexel catalogue is represented by fixture values.
+	$writeRexelTariff = new ReflectionMethod($rexelsync, 'updateSupplierPrice');
+	$tariff = array(
+		'fk_product' => 93100, 'price_line_id' => 93201, 'ref_fourn' => 'DP-JOURNAL-CI',
+		'quantity' => 1, 'fk_availability' => 0, 'tva_tx' => 0, 'charges' => 0,
+		'remise_percent' => 0, 'remise' => 0, 'delivery_time_days' => 0,
+		'supplier_reputation' => '', 'desc_fourn' => '',
+	);
+
+	if ($phase === 'supplier-seed') {
+		$apiModule = new modApi($db);
+		$productModule = new modProduct($db);
+		checkActivationUpgrade((isModEnabled('product') || $productModule->init() === 1) && $apiModule->init() === 1, 'Cannot activate the native Products API.');
+		activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 31), (1, 93002, 32)');
+		$apiKey = (string) getenv('DYNAMICPRICES_RECIPE_API_KEY');
+		checkActivationUpgrade(strlen($apiKey) >= 32, 'The fixture requires its own generated API key.');
+		activationQuery('UPDATE '.$prefix."user SET api_key = '".$db->escape($apiKey)."' WHERE rowid = 93002");
+		dolibarr_set_const($db, 'API_IN_TOKEN_TABLE', '0', 'yesno', 1, '', 1);
+		activationQuery('INSERT INTO '.$prefix."societe (rowid, entity, nom, fournisseur) VALUES (93102, 2, 'Fournisseur autre entité', 1)");
+		activationQuery('INSERT INTO '.$prefix."product_fournisseur_price (rowid, entity, fk_product, fk_soc, ref_fourn, quantity, unitprice, price, tva_tx, status) VALUES
+			(93201, 1, 93100, 93100, 'DP-JOURNAL-CI', 1, 40, 40, 0, 1),
+			(93202, 2, 93102, 93102, 'DP-JOURNAL-CI', 1, 80, 80, 0, 1)");
+		checkActivationUpgrade($journalCron->reconcile() === 0, 'Cannot initialize the tariff journal: '.$journalCron->error);
+	}
+
+	$result = $writeRexelTariff->invoke($rexelsync, $tariff, $phase === 'supplier-seed' ? 50.0 : 45.0, array('supplier_id' => 93100), $user);
+	checkActivationUpgrade($result > 0, 'RexelSync did not write the fixture tariff: '.$rexelsync->error);
+	if ($phase === 'supplier-seed') {
+		exit;
+	}
+
+	for ($run = 1; $run <= 2; $run++) {
+		checkActivationUpgrade($journalCron->reconcile() === 0, 'Native reconciliation failed: '.$journalCron->error);
+		$events = activationQuery('SELECT origin, event_type, old_snapshot, new_snapshot FROM '.$prefix."dynamicprices_supplier_price_log
+			WHERE fk_supplier_price = 93201 AND event_type NOT IN ('baseline', 'checkpoint') ORDER BY revision");
+		checkActivationUpgrade($db->num_rows($events) === 2, 'The journal must contain exactly two real changes after pass '.$run.'.');
+		foreach (array(array('dolibarr', 'increase', 40.0, 50.0), array('api', 'decrease', 50.0, 45.0)) as $expected) {
+			$row = $db->fetch_object($events);
+			$before = DynamicPricesSupplierJournal::decodeSnapshot($row->old_snapshot);
+			$after = DynamicPricesSupplierJournal::decodeSnapshot($row->new_snapshot);
+			checkActivationUpgrade(array($row->origin, $row->event_type, $before['amount'], $after['amount']) === $expected, 'The journal must keep the original sequence and channels.');
+		}
+	}
+	$foreign = activationQuery('SELECT rowid FROM '.$prefix.'dynamicprices_supplier_price_log WHERE fk_supplier_price = 93202');
+	checkActivationUpgrade($db->num_rows($foreign) === 0, 'The reconciliation selected a tariff from another entity.');
+	print "Supplier journal: real RexelSync writer, native REST replay, two reconciliations and entity isolation verified.\n";
+	exit;
+}
 
 if ($phase === 'api-mass') {
 	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/api_dynamicprices_cost.class.php';

@@ -2,12 +2,15 @@
 
 import csv
 import io
+import json
+import os
 import re
 import subprocess
+import sys
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPCookieProcessor, build_opener
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 
 
 ROOT = "http://127.0.0.1:8123"
@@ -83,5 +86,33 @@ def main():
     print("Dolibarr HTTP: authorized mass update preserves display order and recalculates the component before its kit.")
 
 
+def replay_supplier_tariff():
+    for new_price in (50, 45):
+        data = {
+            "qty": 1, "buyprice": new_price, "price_base_type": "HT",
+            "fourn_id": 93100, "availability": 0, "ref_fourn": "DP-JOURNAL-CI", "tva_tx": 0,
+        }
+        request = Request(
+            ROOT + "/api/index.php/products/93100/purchase_prices",
+            data=json.dumps(data).encode(),
+            headers={
+                "DOLAPIKEY": os.environ["DYNAMICPRICES_RECIPE_API_KEY"],
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urlopen(request, timeout=10) as response:
+                assert response.status == 200 and json.load(response) == 93201, (
+                    "The native API must return the original supplier price line"
+                )
+        except HTTPError as error:
+            response = json.loads(error.read())
+            raise RuntimeError(f"Native purchase API returned {error.code}: {response['error']['message']}") from None
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["supplier"]:
+        replay_supplier_tariff()
+    else:
+        main()

@@ -128,6 +128,13 @@ jobs:
         path: pricelist-test
         persist-credentials: false
 
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/rexelsync
+        ref: b8d2b7641837dd5e18d7931df061a3030d32d46b
+        path: rexelsync-test
+        persist-credentials: false
+
     - name: Supplier journal integration on MariaDB
       env:
         SUPPLIER_JOURNAL_TEST_CORE: dolibarr-test/htdocs
@@ -184,3 +191,11 @@ jobs:
           exit 1
         fi
         php test/module_activation_upgrade_test.php api-mass
+        ln -s "$PWD/rexelsync-test" "$install_root/custom/rexelsync"
+        export DYNAMICPRICES_RECIPE_API_KEY="$(openssl rand -hex 20)"
+        php test/module_activation_upgrade_test.php supplier-seed
+        if ! python3 test/dolibarr_mass_update_http.py supplier; then
+          tail -30 "$RUNNER_TEMP/dynamicprices-server.log"
+          exit 1
+        fi
+        php test/module_activation_upgrade_test.php supplier-verify
