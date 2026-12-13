@@ -144,6 +144,7 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 		checkActivationUpgrade(strlen($apiKey) >= 32, 'The fixture requires its own generated API key.');
 		activationQuery('UPDATE '.$prefix."user SET api_key = '".$db->escape($apiKey)."' WHERE rowid = 93002");
 		dolibarr_set_const($db, 'API_IN_TOKEN_TABLE', '0', 'yesno', 1, '', 1);
+		dolibarr_set_const($db, 'LMDB_SUPPLIER_BUYPRICE_ALTERED', '1', 'yesno', 1, '', 1);
 		activationQuery('INSERT INTO '.$prefix."societe (rowid, entity, nom, fournisseur) VALUES (93102, 2, 'Fournisseur autre entité', 1)");
 		activationQuery('INSERT INTO '.$prefix."product_fournisseur_price (rowid, entity, fk_product, fk_soc, ref_fourn, quantity, unitprice, price, tva_tx, status) VALUES
 			(93201, 1, 93100, 93100, 'DP-JOURNAL-CI', 1, 40, 40, 0, 1),
@@ -151,9 +152,17 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 		checkActivationUpgrade($journalCron->reconcile() === 0, 'Cannot initialize the tariff journal: '.$journalCron->error);
 	}
 
-	$result = $writeRexelTariff->invoke($rexelsync, $tariff, $phase === 'supplier-seed' ? 50.0 : 45.0, array('supplier_id' => 93100), $user);
+	checkActivationUpgrade($user->fetch(93002) > 0 && $user->getrights() >= 0, 'Cannot load the authorized supplier test user.');
+	$config = array('supplier_id' => 93100);
+	if ($phase === 'supplier-verify') {
+		$apiCost = $db->fetch_object(activationQuery('SELECT dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost WHERE entity = 1 AND fk_product = 93100'));
+		checkActivationUpgrade((float) $apiCost->dynamic_cost_price === 42.5, 'The purchase API did not recalculate the locked product before the next connector run.');
+	}
+	$result = $writeRexelTariff->invoke($rexelsync, $tariff, $phase === 'supplier-seed' ? 50.0 : 45.0, $config, $user);
 	checkActivationUpgrade($result > 0, 'RexelSync did not write the fixture tariff: '.$rexelsync->error);
 	if ($phase === 'supplier-seed') {
+		$rexelsyncCost = $db->fetch_object(activationQuery('SELECT dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost WHERE entity = 1 AND fk_product = 93100'));
+		checkActivationUpgrade((float) $rexelsyncCost->dynamic_cost_price === 45.0, 'RexelSync did not recalculate the cost while the sale was locked.');
 		exit;
 	}
 
@@ -171,7 +180,15 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 	}
 	$foreign = activationQuery('SELECT rowid FROM '.$prefix.'dynamicprices_supplier_price_log WHERE fk_supplier_price = 93202');
 	checkActivationUpgrade($db->num_rows($foreign) === 0, 'The reconciliation selected a tariff from another entity.');
+	checkActivationUpgrade($writeRexelTariff->invoke($rexelsync, $tariff, 60.0, $config, $user) > 0, 'The second connector write in one run failed.');
+	$purchase = $db->fetch_object(activationQuery('SELECT price FROM '.$prefix.'product_fournisseur_price WHERE entity = 1 AND rowid = 93201'));
+	checkActivationUpgrade((float) $purchase->price === 60.0, 'PriceList must not prevent the purchase write.');
+	$recalculated = $db->fetch_object(activationQuery('SELECT dynamic_cost_price FROM '.$prefix.'dynamicprices_product_cost WHERE entity = 1 AND fk_product = 93100'));
+	checkActivationUpgrade((float) $recalculated->dynamic_cost_price === 50.0, 'A second supplier write in the same run must recalculate the cost from both purchase tariffs.');
+	$sale = activationQuery('SELECT price FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100');
+	checkActivationUpgrade($db->num_rows($sale) === 1 && (float) $db->fetch_object($sale)->price === 31.0, 'The purchase writes must preserve the locked sales history.');
 	print "Supplier journal: real RexelSync writer, native REST replay, two reconciliations and entity isolation verified.\n";
+	print "Purchase trigger: both writes in one run recalculate the cost and preserve the PriceList lock.\n";
 	exit;
 }
 
