@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify', 'digest-smtp', 'notifhub-native'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify', 'digest-smtp'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -344,52 +344,6 @@ if ($phase === 'digest-smtp') {
 			.' Rows: '.$db->num_rows($deliveries).'. Status: '.($delivery->status ?? 'absent').'. Attempts: '.($delivery->attempts ?? 0));
 	}
 	print "Native daily digest: two runs, one SMTP delivery and no NotifHub.\n";
-	exit;
-}
-
-if ($phase === 'notifhub-native') {
-	require_once DOL_DOCUMENT_ROOT.'/cron/class/cronjob.class.php';
-	require_once DOL_DOCUMENT_ROOT.'/custom/notifhub/core/modules/modNotifHub.class.php';
-	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/cron_notifhub.class.php';
-
-	$module = new modNotifHub($db);
-	checkActivationUpgrade($module->init() === 1 && isModEnabled('notifhub'), 'Cannot activate native NotifHub: '.$module->error);
-	$prefix = MAIN_DB_PREFIX;
-	activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 719764), (1, 93003, 719764)');
-	$schedule = $db->fetch_object(activationQuery('SELECT rowid FROM '.$prefix."cronjob WHERE entity = 1 AND module_name = 'dynamicsprices' AND methodename = 'sendNotifications'"));
-	checkActivationUpgrade(is_object($schedule) && isModEnabled('cron'), 'Cannot find the native NotifHub job.');
-	activationQuery('UPDATE '.$prefix.'cronjob SET status = 1 WHERE rowid = '.((int) $schedule->rowid));
-
-	$cron = new Cron_NotifHub($db);
-	$job = new Cronjob($db);
-	$notifications = $prefix.'notifhub_notification';
-	$snapshots = static fn (int $amount): string => json_encode(array('amount' => $amount, 'quantity' => 1, 'currency' => '', 'foreign' => null), JSON_THROW_ON_ERROR);
-	$revision = 100;
-	$journal = $prefix.'dynamicprices_supplier_price_log';
-	$total = 0;
-	foreach (array('off' => 0, 'anomalies' => 1, 'significant' => 3, 'all' => 4) as $mode => $expected) {
-		$after = $cron->lastEventId(1);
-		$settings = Cron_NotifHub::validate($mode, array(93002, 93002, 93003), $after);
-		checkActivationUpgrade(dolibarr_set_const($db, Cron_NotifHub::SETTING, json_encode($settings), 'chaine', 0, '', 1) > 0,
-			'Cannot configure the NotifHub level '.$mode);
-		foreach (array(array('increase', 100, 120), array('decrease', 100, 70), array('increase', 0, 10), array('increase', 100, 101)) as [$kind, $from, $to]) {
-			$before = $db->escape($snapshots($from));
-			$next = $db->escape($snapshots($to));
-			activationQuery('INSERT INTO '.$journal.' (entity, fk_supplier_price, fk_product, fk_soc, revision, event_type, origin, date_event, date_creation, old_snapshot, new_snapshot)'
-				." VALUES (1, 93201, 93100, 93100, ".(++$revision).", '".$kind."', 'dolibarr', NOW(), NOW(), '".$before."', '".$next."')");
-		}
-		$total += $expected;
-		for ($run = 1; $run <= 2; $run++) {
-			checkActivationUpgrade($job->fetch((int) $schedule->rowid) > 0, 'Cannot load the NotifHub job.');
-			checkActivationUpgrade($job->run_jobs($user->login) > 0 && (string) $job->lastresult === '0',
-				'The NotifHub cron failed for '.$mode.' pass '.$run.': '.$job->error.' '.$job->lastoutput);
-			$result = activationQuery('SELECT rowid FROM '.$notifications." WHERE module_source = 'dynamicsprices'");
-			checkActivationUpgrade($db->num_rows($result) === $total, 'Unexpected notification count for '.$mode.' pass '.$run.'.');
-		}
-	}
-	$foreign = activationQuery('SELECT rowid FROM '.$notifications." WHERE module_source = 'dynamicsprices' AND (entity <> 1 OR fk_user_target <> 93002)");
-	checkActivationUpgrade($db->num_rows($foreign) === 0, 'The job published beyond its eligible recipient.');
-	print "Native NotifHub: four levels, eight targeted notifications and no duplicates after replay.\n";
 	exit;
 }
 

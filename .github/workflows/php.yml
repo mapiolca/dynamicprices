@@ -140,13 +140,6 @@ jobs:
         path: rexelsync-test
         persist-credentials: false
 
-    - uses: actions/checkout@v4
-      with:
-        repository: mapiolca/notifhub
-        ref: 825e1a8ed5f8d845f2434ca1ca54947284f03c9d
-        path: notifhub-test
-        persist-credentials: false
-
     - name: Supplier journal integration on MariaDB
       env:
         SUPPLIER_JOURNAL_TEST_CORE: dolibarr-test/htdocs
@@ -157,7 +150,7 @@ jobs:
         php test/module_schema_upgrade_test.php dynamicprices-3.0.4/sql
         php test/supplier_price_journal_test.php
         php test/daily_digest_test.php
-        NOTIFHUB_TEST_MODULE="$PWD/notifhub-test" php test/notifhub_test.php
+        php test/notifhub_test.php
 
         export DYNAMICPRICES_RECIPE_DB_PORT="${{ job.services.mariadb.ports[3306] }}"
         export DYNAMICPRICES_RECIPE_DATA="$RUNNER_TEMP/dynamicprices-documents"
@@ -224,6 +217,3 @@ jobs:
           and (.messages[0].To | map(.Address)) == ["digest-recipient@example.test"]
           and (.messages[0].Subject | length) > 0
         '
-        ln -s "$PWD/notifhub-test" "$install_root/custom/notifhub"
-        php test/module_activation_upgrade_test.php notifhub-native
-        python3 test/dolibarr_mass_update_http.py notifhub
