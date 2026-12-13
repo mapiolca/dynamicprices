@@ -208,6 +208,21 @@ jobs:
         export DYNAMICPRICES_RECIPE_SMTP_PORT="${{ job.services.mailpit.ports[1025] }}"
         mailpit="http://127.0.0.1:${{ job.services.mailpit.ports[8025] }}"
         curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$mailpit/api/v1/messages" >/dev/null
+        python3 - "$install_root/custom/dynamicsprices/class/cron_dailydigest.class.php" <<'PY'
+        import sys
+        from pathlib import Path
+        path = Path(sys.argv[1])
+        code = path.read_text()
+        code = code.replace(
+            "$status = self::mailOutcome(",
+            "error_log('Fixture SMTP response: '.var_export($result === true, true).' code='.$smtpCode.' mode='.$mail->sendmode); $status = self::mailOutcome(",
+        )
+        code = code.replace(
+            "$status = 'uncertain';",
+            "error_log('Fixture SMTP exception: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()); $status = 'uncertain';",
+        )
+        path.write_text(code)
+        PY
         php test/module_activation_upgrade_test.php digest-smtp
         curl -fsS "$mailpit/api/v1/messages" | jq -e '
           .total == 1 and (.messages | length) == 1
