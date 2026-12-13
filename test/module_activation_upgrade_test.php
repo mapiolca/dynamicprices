@@ -253,6 +253,30 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 	checkActivationUpgrade($db->num_rows($sales) === 2 && (float) $published->price === 75.0 && (int) $published->fk_user_author === 93002,
 		'The reviewer must have published 75 exactly once in the native sales history.');
 	print "Sale approval: rejection, obsolescence, exactly one replacement after two recalculations and one native publication verified.\n";
+
+	activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 45000202)');
+	checkActivationUpgrade(dolibarr_set_const($db, DynamicPricesSalesPolicy::SETTING, json_encode(DynamicPricesSalesPolicy::DEFAULTS), 'chaine', 0, '', 1) > 0,
+		'Cannot set automatic mode for the switch fixture.');
+	activationQuery("INSERT INTO ".$prefix."product (rowid, entity, ref, label, price, price_ttc, price_min, tosell) VALUES
+		(93104, 1, 'DP-SWITCH-CI', 'Article de recette de l’interrupteur', 40, 40, 20, 1)");
+	activationQuery('INSERT INTO '.$prefix.'product_price (entity, fk_product, date_price, price_level, price, price_ttc, price_min, price_min_ttc)
+		VALUES (1, 93104, NOW(), 1, 40, 40, 20, 20)');
+	activationQuery("INSERT INTO ".$prefix."product_fournisseur_price (entity, fk_product, fk_soc, ref_fourn, quantity, unitprice, price, tva_tx, status)
+		VALUES (1, 93104, 93100, 'DP-SWITCH-BUY-CI', 1, 40, 40, 0, 1)");
+	activationQuery('INSERT INTO '.$prefix.'pricelist (entity, fk_product, from_qty, price, fk_user_creation) VALUES (1, 93100, 5, 25, 93002)');
+	passthru('python3 '.escapeshellarg(__DIR__.'/dolibarr_mass_update_http.py').' sales-switch', $httpResult);
+	checkActivationUpgrade($httpResult === 0, 'The native switch HTTP test failed.');
+	$sale = activationQuery('SELECT price, fk_user_author FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93104 ORDER BY rowid DESC');
+	$recalculatedSale = $db->fetch_object($sale);
+	checkActivationUpgrade($db->num_rows($sale) === 2 && (float) $recalculatedSale->price === 50.0 && (int) $recalculatedSale->fk_user_author === 93002,
+		'Enabling the switch must immediately publish the calculated sale exactly once.');
+	$preferences = activationQuery('SELECT fk_product, managed, fk_user_modif FROM '.$prefix.'dynamicprices_sales_management WHERE entity = 1 AND fk_product IN (93100, 93104) ORDER BY fk_product');
+	foreach (array(93100 => 93001, 93104 => 93002) as $fixtureId => $author) {
+		$preference = $db->fetch_object($preferences);
+		checkActivationUpgrade(is_object($preference) && (int) $preference->fk_product === $fixtureId && (int) $preference->managed === 1
+			&& (int) $preference->fk_user_modif === $author, 'Incorrect switch preference or author for fixture product '.$fixtureId);
+	}
+	print "Sale switch: re-enable published once, and the locked preference and author were preserved.\n";
 	exit;
 }
 

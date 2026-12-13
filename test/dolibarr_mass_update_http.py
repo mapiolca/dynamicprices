@@ -138,10 +138,51 @@ def approve_sale(proposal_id):
     print("Dolibarr HTTP: displayed both margins, refused a missing CSRF token and approved the replacement.")
 
 
+def verify_sales_switch():
+    page = "/product/price.php"
+    editor = login("dynamicprices-mass-ci")
+    switch = re.compile(r'<div[^>]*data-dynamicsprices-sales-management>(.*?)</div>', re.DOTALL)
+
+    def switch_markup(status, html):
+        control = switch.search(html)
+        assert status == 200 and control, "The native selling prices tab did not render the DynamicPrices switch"
+        return control[1]
+
+    status, product_card = fetch(editor, "/product/card.php?id=93104&lang=en_US")
+    assert status == 200 and "DP-SWITCH-CI" in product_card, "The native product tab did not load"
+    assert not switch.search(product_card), "The switch is present on the main product tab"
+    locked = switch_markup(*fetch(editor, page + "?id=93100&lang=en_US"))
+    assert 'aria-disabled="true"' in locked and 'a PriceList sales tariff exists' in locked, (
+        "The locked switch must describe the PriceList restriction"
+    )
+    assert '<form' not in locked, "The locked switch exposed a write form"
+
+    for enabled in (False, True):
+        control = switch_markup(*fetch(editor, page + "?id=93104&lang=en_US"))
+        value = "0" if not enabled else "1"
+        assert f'name="managed" value="{value}"' in control, "The switch did not persist its previous state"
+        body_status, rendered = fetch(
+            editor, page, action="dynamicsprices_set_sales_management", id=93104,
+            token=read_token(control), managed=value,
+        )
+        expected = "true" if enabled else "false"
+        assert f'aria-checked="{expected}"' in switch_markup(body_status, rendered), "The switch did not save its new state"
+
+    control = switch_markup(*fetch(editor, page + "?id=93104&lang=en_US"))
+    _, refusal = fetch(
+        editor, page, action="dynamicsprices_set_sales_management", id=93100,
+        token=read_token(control), managed="0",
+    )
+    assert "a PriceList sales tariff exists" in refusal, "The server did not report the PriceList lock on direct POST"
+    print("Dolibarr HTTP: the switch is on the sales tab, saves both states and rejects a direct write on a locked product.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["supplier"]:
         replay_supplier_tariff()
     elif len(sys.argv) == 3 and sys.argv[1] == "approval":
         approve_sale(int(sys.argv[2]))
+    elif sys.argv[1:] == ["sales-switch"]:
+        verify_sales_switch()
     else:
         main()
