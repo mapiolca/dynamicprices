@@ -6,10 +6,10 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-$baseline = realpath($argv[1] ?? '');
+$baseline = isset($argv[1]) ? realpath($argv[1]) : false;
 $current = realpath(__DIR__.'/../sql');
 $dsn = (string) getenv('SUPPLIER_JOURNAL_TEST_DSN');
-if (!$core || !is_dir($baseline) || !is_dir($current) || $baseline === $current
+if (!$core || !$baseline || !$current || !is_dir($baseline) || !is_dir($current) || $baseline === $current
 	|| !preg_match('/\Amysql:host=127\.0\.0\.1;port=([0-9]+);dbname=dynamicprices_test\z/', $dsn, $connection)) {
 	throw new RuntimeException('The schema upgrade test requires the Dolibarr core, the 3.0.4 SQL directory and the local CI database.');
 }
@@ -47,6 +47,7 @@ $conf = (object) array(
 	'entity' => 1,
 	'global' => (object) array(),
 	'file' => (object) array(),
+	'db' => (object) array('dolibarr_main_db_collation' => 'utf8mb4_unicode_ci'),
 );
 mysqli_report(MYSQLI_REPORT_OFF);
 $db = new DoliDBMysqli('mysqli', '127.0.0.1', getenv('SUPPLIER_JOURNAL_TEST_USER'), getenv('SUPPLIER_JOURNAL_TEST_PASSWORD'), 'dynamicprices_test', (int) $connection[1]);
@@ -71,8 +72,21 @@ for ($run = 1; $run <= 2; $run++) {
 	}
 }
 
-$conf->file->dol_document_root = array($baseline);
-$lastQuery = $db->lastquery();
-checkSchemaUpgrade($module->init() === -1 && $db->lastquery() === $lastQuery, 'Module activation must stop when the native SQL loader returns zero.');
+$fixtureRoot = sys_get_temp_dir().'/'.MAIN_DB_PREFIX;
+$fixtureDirectory = $fixtureRoot.'/dynamicsprices/sql';
+checkSchemaUpgrade(mkdir($fixtureDirectory, 0700, true), 'Cannot create the failing SQL fixture directory.');
+$fixture = $fixtureDirectory.'/llx_test_invalid.sql';
+try {
+	checkSchemaUpgrade(file_put_contents($fixture, "CREATE TABLE llx_test_invalid (invalidfield INVALID_DATATYPE);\n") !== false, 'Cannot write the failing SQL fixture.');
+	$conf->file->dol_document_root = array($fixtureRoot);
+	checkSchemaUpgrade($module->init() === -1, 'Module activation must stop when the native SQL loader returns zero.');
+} finally {
+	if (is_file($fixture)) {
+		unlink($fixture);
+	}
+	rmdir($fixtureDirectory);
+	rmdir(dirname($fixtureDirectory));
+	rmdir($fixtureRoot);
+}
 
 print "Dolibarr SQL loader: upgrade from 3.0.4, replay, two entities and activation refusal verified.\n";
