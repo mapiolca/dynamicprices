@@ -49,7 +49,6 @@ if (!$res) {
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/class/dynamicpricescostservice.class.php';
-require_once __DIR__.'/lib/dynamicsprices.lib.php';
 
 /**
  * @var Conf $conf
@@ -149,53 +148,14 @@ function dynamicspricesCostMassFetchProducts($db, array $filters)
 }
 
 /**
- * Calculate the selected products in dependency order, keeping the display order separate.
- *
- * @param DoliDB $db Database handler
- * @param DynamicPricesCostService $service Cost service
- * @param array<int,stdClass> $products Products keyed by ID
- * @param string $context Calculation context
- * @return array<int,array<string,mixed>>
- */
-function dynamicspricesCostMassCalculate($db, DynamicPricesCostService $service, array $products, string $context)
-{
-	$productIds = array();
-	$kits = array();
-	foreach ($products as $id => $product) {
-		if ((int) $product->is_kit) {
-			$kits[] = array('id' => $id);
-		} else {
-			$productIds[] = $id;
-		}
-	}
-	foreach (dynamicsprices_sort_kits_for_recalculation($db, $kits) as $kit) {
-		$productIds[] = (int) $kit['id'];
-	}
-
-	// A selected component with no successful calculation must not supply a stale cost.
-	$projectedCosts = array_fill_keys($productIds, null);
-	$calculations = array();
-	foreach ($productIds as $id) {
-		$calculation = $service->calculateProductCost($id, array('calculation_context' => $context), $projectedCosts);
-		$calculations[$id] = $calculation;
-		if ($calculation['calculation_status'] > 0 && $calculation['dynamic_cost_price'] !== null) {
-			$projectedCosts[$id] = (float) $calculation['dynamic_cost_price'];
-		}
-	}
-
-	return $calculations;
-}
-
-/**
  * Build calculation preview rows in the selected display order.
- * @param DoliDB $db Database handler
  * @param DynamicPricesCostService $service Cost service
  * @param array<int,stdClass> $products Products keyed by ID
  * @return array<int,array<string,mixed>>
  */
-function dynamicspricesCostMassBuildPreview($db, DynamicPricesCostService $service, array $products)
+function dynamicspricesCostMassBuildPreview(DynamicPricesCostService $service, array $products)
 {
-	$calculations = dynamicspricesCostMassCalculate($db, $service, $products, 'mass_preview');
+	$calculations = $service->calculateProductCosts(array_column($products, 'is_kit', 'rowid'), array('calculation_context' => 'mass_preview'));
 	$rows = array();
 	foreach ($products as $id => $product) {
 		$calculation = $calculations[$id];
@@ -255,7 +215,7 @@ $service = new DynamicPricesCostService($db);
 $previewRows = array();
 
 if ($action === 'export_csv') {
-	$previewRows = dynamicspricesCostMassBuildPreview($db, $service, dynamicspricesCostMassFetchProducts($db, $filters));
+	$previewRows = dynamicspricesCostMassBuildPreview($service, dynamicspricesCostMassFetchProducts($db, $filters));
 	dynamicspricesCostMassOutputCsv($previewRows);
 	exit;
 }
@@ -269,7 +229,7 @@ if ($action === 'confirm') {
 	$created = 0;
 	$errors = 0;
 	$db->begin();
-	foreach (dynamicspricesCostMassCalculate($db, $service, $products, 'mass') as $id => $calculation) {
+	foreach ($service->calculateProductCosts(array_column($products, 'is_kit', 'rowid'), array('calculation_context' => 'mass')) as $id => $calculation) {
 		$result = $service->saveProductCost($id, $calculation, $user, array('entity' => (int) $conf->entity, 'calculation_context' => 'mass'));
 		if ($result < 0) {
 			$errors++;
@@ -287,7 +247,7 @@ if ($action === 'confirm') {
 }
 
 if (in_array($action, array('preview', 'confirm'), true)) {
-	$previewRows = dynamicspricesCostMassBuildPreview($db, $service, dynamicspricesCostMassFetchProducts($db, $filters));
+	$previewRows = dynamicspricesCostMassBuildPreview($service, dynamicspricesCostMassFetchProducts($db, $filters));
 }
 
 $form = new Form($db);

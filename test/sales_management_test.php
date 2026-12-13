@@ -86,7 +86,11 @@ class Product extends CommonObject {
 		return $this->db->query('INSERT INTO '.MAIN_DB_PREFIX.'product_price (fk_product, price_level, price, price_min, price_ttc, price_min_ttc, tva_tx) VALUES ('.implode(',', $row).')') ? 1 : -1;
 	}
 }
-class DolibarrApi { public $request_data = array(); }
+class DolibarrApi {}
+class TestRestException extends RuntimeException {
+	public function __construct($code, $message) { parent::__construct($message, $code); }
+}
+class_alias(TestRestException::class, 'Luracast\Restler\RestException');
 class DoliDB {}
 class SalesResult {
 	public $rows;
@@ -438,6 +442,24 @@ foreach (array(false, true) as $locked) {
 	expect((float) $result['dynamic_cost_price'] === 88.0 && !$db->prices, 'Cost API does not publish excluded sales');
 	$api->request_data = array('product_ids' => array(10));
 	expect($api->recalculateCosts()['updated'] === 1 && !$db->prices, 'Bulk cost API does not publish excluded sales');
+}
+
+$p = resetSales();
+$db->products[20] = array('entity' => 2, 'type' => 0);
+$api = new DynamicsPricesCostApi();
+try {
+	$api->recalculateCosts(array('product_ids' => array(10, 20)));
+	expect(false, 'An out-of-entity product must refuse the whole API batch');
+} catch (TestRestException $e) {
+	expect($e->getCode() === 404 && !$db->costs, 'An out-of-entity product cannot leave partial cost writes');
+}
+$user->admin = 1;
+$user->denied = array('dynamicsprices/cost/massupdate');
+try {
+	$api->recalculateCosts(array('product_ids' => array(10)));
+	expect(false, 'An administrator without the functional right must be refused');
+} catch (TestRestException $e) {
+	expect($e->getCode() === 403 && !$db->costs, 'API batch checks the functional right for administrators');
 }
 
 // Actual hooks: no UI outside the sale tab; no nested forms on native edit.

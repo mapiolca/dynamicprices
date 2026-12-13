@@ -353,6 +353,44 @@ class DynamicPricesCostService
 	}
 
 	/**
+	 * Calculate a batch of authorized products before writing any costs.
+	 *
+	 * @param array<int,int|bool> $kitsByProductId Whether each selected product is a kit
+	 * @param array<string,mixed> $context Calculation context
+	 * @return array<int,array<string,mixed>> Calculations in dependency order
+	 */
+	public function calculateProductCosts(array $kitsByProductId, array $context = array()): array
+	{
+		require_once __DIR__.'/../lib/dynamicsprices.lib.php';
+
+		$productIds = array();
+		$kits = array();
+		foreach ($kitsByProductId as $id => $isKit) {
+			if ($isKit) {
+				$kits[] = array('id' => $id);
+			} else {
+				$productIds[] = $id;
+			}
+		}
+		foreach (dynamicsprices_sort_kits_for_recalculation($this->db, $kits) as $kit) {
+			$productIds[] = (int) $kit['id'];
+		}
+
+		// A selected component with no successful calculation must not supply a stale cost.
+		$projectedCosts = array_fill_keys($productIds, null);
+		$calculations = array();
+		foreach ($productIds as $id) {
+			$calculation = $this->calculateProductCost($id, $context, $projectedCosts);
+			$calculations[$id] = $calculation;
+			if ($calculation['calculation_status'] > 0 && $calculation['dynamic_cost_price'] !== null) {
+				$projectedCosts[$id] = (float) $calculation['dynamic_cost_price'];
+			}
+		}
+
+		return $calculations;
+	}
+
+	/**
 	 * Save current cost and write history.
 	 *
 	 * @param int|string $fk_product Product id

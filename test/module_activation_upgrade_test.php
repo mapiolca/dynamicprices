@@ -129,7 +129,9 @@ if ($phase === 'api-mass') {
 		$row = $db->fetch_object($costs);
 		checkActivationUpgrade(is_object($row) && (int) $row->fk_product === $productId && (float) $row->dynamic_cost_price === $cost, 'Unexpected API batch cost for '.$productId);
 	}
-	print "Cost API class: reverse-order batch recalculates both kits on MariaDB.\n";
+	$history = activationQuery('SELECT price FROM '.MAIN_DB_PREFIX.'product_price WHERE entity = 1 AND fk_product = 93100');
+	checkActivationUpgrade($db->num_rows($history) === 1 && (float) $db->fetch_object($history)->price === 31.0, 'Cost API batch changed the locked sales history.');
+	print "Cost API class: reverse-order batch recalculates both kits and preserves the locked sale on MariaDB.\n";
 	exit;
 }
 

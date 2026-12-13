@@ -26,6 +26,9 @@ class DynamicsPricesCostApi extends DolibarrApi
 	/** @var DynamicPricesCostService */
 	private $service;
 
+	/** @var array<string,mixed> Body supplied by callers of the legacy no-argument methods. */
+	public $request_data = array();
+
 	/**
 	 * Constructor.
 	 */
@@ -123,31 +126,65 @@ class DynamicsPricesCostApi extends DolibarrApi
 	 * Recalculate several product costs.
 	 *
 	 * @url POST /costs/recalculate
-	 *
-	 * @return array<string,mixed>
-	 *
+	 * @param array<string,mixed>|null $request_data Request body
+	 * @return array{updated:int}
 	 * @throws RestException
 	 */
-	public function recalculateCosts()
+	public function recalculateCosts($request_data = null)
 	{
 		global $user;
 
-		$this->checkAccess('massupdate');
+		if (!isModEnabled('dynamicsprices') || !empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
+			throw new RestException(403, 'Forbidden');
+		}
 
-		$productIds = isset($this->request_data['product_ids']) && is_array($this->request_data['product_ids']) ? $this->request_data['product_ids'] : array();
-		if (empty($productIds)) {
+		$request_data = $request_data ?? ($this->request_data ?? array());
+		$productIds = $request_data['product_ids'] ?? null;
+		if (!is_array($productIds) || !$productIds) {
 			throw new RestException(400, 'product_ids is required');
 		}
 
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+		require_once __DIR__.'/../lib/dynamicsprices.lib.php';
+		$entities = dynamicsprices_get_entity_ids_for_element('product');
+		$kitsByProductId = array();
+		foreach ($productIds as $value) {
+			if ((!is_string($value) && !is_int($value))
+				|| ($productId = filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)))) === false) {
+				throw new RestException(400, 'Invalid product ID');
+			}
+			$product = new Product($this->db);
+			$fetched = $product->fetch($productId);
+			if ($fetched < 0) {
+				throw new RestException(500, 'Product lookup failed');
+			}
+			if ($fetched === 0 || !in_array((int) $product->entity, $entities, true)) {
+				throw new RestException(404, 'Product not found');
+			}
+			$kitsByProductId[$productId] = dynamicsprices_is_kit($this->db, $productId);
+		}
+
+		if ($this->db->begin() <= 0) {
+			throw new RestException(500, 'Cost batch could not start');
+		}
 		$updated = 0;
-		foreach ($productIds as $productId) {
-			$result = $this->service->recalculateProductCost((int) $productId, $user, array('calculation_context' => 'api_mass'));
-			if ($result < 0) {
-				throw new RestException(500, $this->service->error);
+		$context = array('calculation_context' => 'api_mass');
+		try {
+			foreach ($this->service->calculateProductCosts($kitsByProductId, $context) as $productId => $calculation) {
+				if ($this->service->saveProductCost($productId, $calculation, $user, $context) < 0) {
+					throw new RuntimeException($this->service->error);
+				}
+				if ($calculation['calculation_status'] > 0 && $calculation['dynamic_cost_price'] !== null) {
+					$updated++;
+				}
 			}
-			if ($result > 0) {
-				$updated++;
+			if ($this->db->commit() <= 0) {
+				throw new RuntimeException('Cost batch could not commit');
 			}
+		} catch (Throwable $e) {
+			$this->db->rollback();
+			dol_syslog(__METHOD__.' '.$e->getMessage(), LOG_ERR);
+			throw new RestException(500, 'Cost batch could not be saved');
 		}
 
 		return array('updated' => $updated);
