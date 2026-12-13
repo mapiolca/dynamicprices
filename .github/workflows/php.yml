@@ -154,7 +154,10 @@ jobs:
         $dolibarr_main_authentication = 'dolibarr';
         $dolibarr_main_prod = 0;
         PHP
-        (cd "$install_root/install" && php step2.php set en_US > "$RUNNER_TEMP/dynamicprices-install.html")
+        if ! (cd "$install_root/install" && php step2.php set en_US > "$RUNNER_TEMP/dynamicprices-install.html"); then
+          grep -oiE '<span class="error">[^<]*|Failed to (connect|select)[^<]*|Parameter action=set not defined|Unknown option[^<]*' "$RUNNER_TEMP/dynamicprices-install.html" || true
+          exit 1
+        fi
         ln -s "$PWD/dynamicprices-3.0.4" "$install_root/custom/dynamicsprices"
         php test/module_activation_upgrade_test.php seed
         unlink "$install_root/custom/dynamicsprices"

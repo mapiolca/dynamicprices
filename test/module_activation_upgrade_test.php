@@ -78,7 +78,7 @@ for ($run = 1; $run <= 2; $run++) {
 		$module = new modDynamicsPrices($db);
 		checkActivationUpgrade($module->init() === 1 && isModEnabled('dynamicsprices'), 'Cannot reload DynamicPrices in entity '.$entity.': '.$module->error);
 
-		$conf->setEntityValues($db, $entity);
+		$conf->setValues($db);
 		checkActivationUpgrade(getDolGlobalString('DYNAMICPRICES_COST_ENABLE', 'missing') === '0', 'A disabled setting was reset.');
 		checkActivationUpgrade(getDolGlobalString('DYNAMICPRICES_COST_SOURCE_PRIORITY', 'missing') === '', 'An empty setting was reset.');
 		$existing = activationQuery('SELECT label, topic, content FROM '.MAIN_DB_PREFIX."c_email_templates WHERE entity = ".$entity." AND type_template = 'dynamicsprices'");
@@ -86,8 +86,12 @@ for ($run = 1; $run <= 2; $run++) {
 		checkActivationUpgrade($db->num_rows($existing) === 1 && is_object($row) && $row->label === 'Recette '.$entity && $row->topic === 'Sujet existant' && $row->content === 'Corps existant', 'An existing template was duplicated or changed.');
 		$permission = activationQuery('SELECT fk_id FROM '.MAIN_DB_PREFIX.'user_rights WHERE entity = '.$entity.' AND fk_user = 93001 AND fk_id = 45000201');
 		checkActivationUpgrade($db->num_rows($permission) === 1, 'The existing user grant was lost.');
-		$jobs = activationQuery('SELECT DISTINCT methodename FROM '.MAIN_DB_PREFIX."cronjob WHERE entity = ".$entity." AND module_name = 'dynamicsprices' AND status = 0 AND methodename IN ('reconcile', 'sendDailyDigest', 'sendNotifications')");
-		checkActivationUpgrade($db->num_rows($jobs) === 3, 'The new entity jobs must be installed and disabled.');
+		$jobs = activationQuery('SELECT methodename FROM '.MAIN_DB_PREFIX."cronjob WHERE entity = ".$entity." AND module_name = 'dynamicsprices' AND status = 0 AND methodename IN ('reconcile', 'sendDailyDigest', 'sendNotifications')");
+		$methods = array();
+		while ($job = $db->fetch_object($jobs)) {
+			$methods[] = $job->methodename;
+		}
+		checkActivationUpgrade($db->num_rows($jobs) === 3 && count(array_unique($methods)) === 3, 'The new entity jobs must be installed and disabled.');
 		checkActivationUpgrade(readActivationSchedule() === $schedule, 'The existing sales schedule was replaced or changed.');
 	}
 }
