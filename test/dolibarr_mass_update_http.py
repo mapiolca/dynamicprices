@@ -177,6 +177,24 @@ def verify_sales_switch():
     print("Dolibarr HTTP: the switch is on the sales tab, saves both states and rejects a direct write on a locked product.")
 
 
+def verify_notification_feed():
+    path = "/custom/notifhub/ajax/notifhub.php?action=list"
+    recipient = login("dynamicprices-mass-ci")
+    status, body = fetch(recipient, path)
+    assert status == 200, "The recipient could not read the native bell feed"
+    messages = [item["message"] for item in json.loads(body) if item["module_source"] == "dynamicsprices"]
+    assert sum("anomaly" in message for message in messages) == 3, messages
+    assert sum("significant supplier price increase" in message for message in messages) == 2, messages
+    assert sum("significant supplier price decrease" in message for message in messages) == 2, messages
+    assert sum("A supplier price changed" in message for message in messages) == 1, messages
+    other = login("dynamicprices-admin-ci")
+    status, body = fetch(other, path)
+    assert status == 200 and not [
+        item for item in json.loads(body) if item["module_source"] == "dynamicsprices"
+    ], "A user with NotifHub read access must not see the recipient's notifications"
+    print("Dolibarr HTTP: the bell feed shows all eight notifications only to the intended recipient.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["supplier"]:
         replay_supplier_tariff()
@@ -184,5 +202,7 @@ if __name__ == "__main__":
         approve_sale(int(sys.argv[2]))
     elif sys.argv[1:] == ["sales-switch"]:
         verify_sales_switch()
+    elif sys.argv[1:] == ["notifhub"]:
+        verify_notification_feed()
     else:
         main()
