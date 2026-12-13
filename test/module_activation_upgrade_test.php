@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -116,6 +116,22 @@ const ACTIVATION_ENTITIES = array(1, 2);
 $user = new User($db);
 activationQuery('INSERT IGNORE INTO '.MAIN_DB_PREFIX."user (rowid, login, entity, admin, statut) VALUES (93001, 'dynamicprices-ci', 0, 0, 1)");
 checkActivationUpgrade($user->fetch(93001) > 0, 'Cannot load the fixture user.');
+
+if ($phase === 'api-mass') {
+	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/api_dynamicprices_cost.class.php';
+	checkActivationUpgrade($user->fetch(93002) > 0 && $user->getrights() >= 0, 'Cannot load the authorized cost user.');
+	activationQuery('UPDATE '.MAIN_DB_PREFIX."product_fournisseur_price SET price = 40, unitprice = 40 WHERE entity = 1 AND ref_fourn = 'DP-CRON-BUY-CI'");
+	$api = new DynamicsPricesCostApi();
+	$api->request_data = array('product_ids' => array(93103, 93101, 93100));
+	checkActivationUpgrade($api->recalculateCosts()['updated'] === 3, 'The cost API must process all three products.');
+	$costs = activationQuery('SELECT fk_product, dynamic_cost_price FROM '.MAIN_DB_PREFIX.'dynamicprices_product_cost WHERE entity = 1 ORDER BY fk_product');
+	foreach (array(93100 => 40.0, 93101 => 80.0, 93103 => 240.0) as $productId => $cost) {
+		$row = $db->fetch_object($costs);
+		checkActivationUpgrade(is_object($row) && (int) $row->fk_product === $productId && (float) $row->dynamic_cost_price === $cost, 'Unexpected API batch cost for '.$productId);
+	}
+	print "Cost API class: reverse-order batch recalculates both kits on MariaDB.\n";
+	exit;
+}
 
 if ($phase === 'mass-seed') {
 	$fixtureHash = password_hash('DynamicPrices-CI-fixture-2026!', PASSWORD_BCRYPT);

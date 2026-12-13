@@ -183,3 +183,4 @@ jobs:
           tail -40 "$RUNNER_TEMP/dynamicprices-server.log"
           exit 1
         fi
+        php test/module_activation_upgrade_test.php api-mass
