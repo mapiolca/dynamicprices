@@ -128,6 +128,8 @@ if ($phase === 'mass-seed') {
 	activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'pricelist (entity, fk_product, from_qty, price, fk_user_creation) VALUES (1, 93100, 5, 25, 93002)');
 	activationQuery('UPDATE '.MAIN_DB_PREFIX."product_fournisseur_price SET price = 30, unitprice = 30 WHERE entity = 1 AND ref_fourn = 'DP-CRON-BUY-CI'");
 	activationQuery('UPDATE '.MAIN_DB_PREFIX."product SET ref = 'DP-A-KIT-CI' WHERE entity = 1 AND rowid = 93101");
+	activationQuery('INSERT INTO '.MAIN_DB_PREFIX."product (rowid, entity, ref, label, tosell) VALUES (93103, 1, 'DP-0-KIT-CI', 'Kit parent de recette', 1)");
+	activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'product_association (fk_product_pere, fk_product_fils, qty) VALUES (93103, 93101, 3)');
 	exit;
 }
 
@@ -135,8 +137,12 @@ if ($phase === 'mass-before' || $phase === 'mass-after') {
 	$expectedCost = $phase === 'mass-before' ? 20.0 : 30.0;
 	$prefix = MAIN_DB_PREFIX;
 	$result = activationQuery('SELECT entity, fk_product, dynamic_cost_price, fk_user_modif FROM '.$prefix.'dynamicprices_product_cost ORDER BY fk_product');
-	checkActivationUpgrade($db->num_rows($result) === 2, 'The mass action changed the set of DynamicPrices costs.');
-	foreach (array(93100 => $expectedCost, 93101 => $expectedCost * 2) as $productId => $cost) {
+	$expectedCosts = array(93100 => $expectedCost, 93101 => $expectedCost * 2);
+	if ($phase === 'mass-after') {
+		$expectedCosts[93103] = $expectedCost * 6;
+	}
+	checkActivationUpgrade($db->num_rows($result) === count($expectedCosts), 'The mass action changed the expected set of DynamicPrices costs.');
+	foreach ($expectedCosts as $productId => $cost) {
 		$row = $db->fetch_object($result);
 		checkActivationUpgrade((int) $row->entity === 1 && (int) $row->fk_product === $productId && (float) $row->dynamic_cost_price === $cost, 'Unexpected mass recalculation result for '.$productId);
 		if ($phase === 'mass-after') {

@@ -64,8 +64,8 @@ def main():
     )
     assert status == 200, "The preview export did not load"
     rows = list(csv.DictReader(io.StringIO(csv_preview)))
-    assert [row["product_ref"] for row in rows] == ["DP-A-KIT-CI", "DP-CRON-CI"], (
-        "The preview should keep the reference order, with the kit displayed first"
+    assert [row["product_ref"] for row in rows] == ["DP-0-KIT-CI", "DP-A-KIT-CI", "DP-CRON-CI"], (
+        "The preview should keep the reference order, with both kits displayed first"
     )
     check_costs("mass-before")
 
@@ -77,7 +77,7 @@ def main():
     status, confirmed = fetch(editor, PAGE, action="confirm", token=read_token(page), search_product="DP-")
     assert status == 200 and "DP-CRON-CI" in confirmed, "The authorized confirmation did not complete"
     check_costs("mass-after")
-    assert [float(row["new_dynamic_cost_price"]) for row in rows] == [60.0, 30.0], (
+    assert [float(row["new_dynamic_cost_price"]) for row in rows] == [180.0, 60.0, 30.0], (
         "The preview must apply the recalculated component cost to the kit"
     )
     print("Dolibarr HTTP: authorized mass update preserves display order and recalculates the component before its kit.")
