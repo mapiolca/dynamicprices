@@ -148,7 +148,7 @@ jobs:
         $dolibarr_main_db_name = 'dynamicprices_test';
         $dolibarr_main_db_user = getenv('SUPPLIER_JOURNAL_TEST_USER');
         $dolibarr_main_db_pass = getenv('SUPPLIER_JOURNAL_TEST_PASSWORD');
-        $dolibarr_main_db_prefix = 'dp_instance_';
+        $dolibarr_main_db_prefix = 'llx_';
         $dolibarr_main_db_character_set = 'utf8mb4';
         $dolibarr_main_db_collation = 'utf8mb4_unicode_ci';
         $dolibarr_main_authentication = 'dolibarr';

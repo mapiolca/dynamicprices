@@ -13,7 +13,7 @@ if (!in_array($phase, array('seed', 'upgrade'), true) || !$core || getenv('GITHU
 
 define('NOREQUIRESOC', 1);
 require $core.'/master.inc.php';
-if ($conf->db->host !== '127.0.0.1' || $conf->db->name !== 'dynamicprices_test' || MAIN_DB_PREFIX !== 'dp_instance_') {
+if ($conf->db->host !== '127.0.0.1' || $conf->db->name !== 'dynamicprices_test' || MAIN_DB_PREFIX !== 'llx_') {
 	throw new RuntimeException('Unexpected test database.');
 }
 
