@@ -196,6 +196,61 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 	checkActivationUpgrade($db->num_rows($sale) === 1 && (float) $db->fetch_object($sale)->price === 31.0, 'The purchase writes must preserve the locked sales history.');
 	print "Supplier journal: real RexelSync writer, native REST replay, two reconciliations and entity isolation verified.\n";
 	print "Purchase trigger: both writes in one run recalculate the cost and preserve the PriceList lock.\n";
+
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modFournisseur.class.php';
+	$supplierModule = new modFournisseur($db);
+	checkActivationUpgrade(isModEnabled('fournisseur') || $supplierModule->init() === 1, 'Cannot activate native supplier rights.');
+	activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 1181), (1, 93002, 45000207), (1, 93002, 45000208)');
+	$user = new User($db);
+	checkActivationUpgrade($user->fetch(93002) > 0 && $user->getrights() >= 0, 'Cannot reload the sales reviewer.');
+	checkActivationUpgrade($user->hasRight('fournisseur', 'lire') && $user->hasRight('dynamicsprices', 'supplierjournal', 'approve'), 'The sales reviewer lacks its native permissions.');
+	activationQuery('DELETE FROM '.$prefix.'pricelist WHERE entity = 1 AND fk_product = 93100');
+
+	$approval = new DynamicPricesSalesApproval($db);
+	$product = new Product($db);
+	checkActivationUpgrade($product->fetch(93100) > 0, 'Cannot load the article for review.');
+	$policy = array_replace(DynamicPricesSalesPolicy::DEFAULTS, array('mode' => 'approval'));
+	checkActivationUpgrade(dolibarr_set_const($db, DynamicPricesSalesPolicy::SETTING, json_encode($policy), 'chaine', 0, '', 1) > 0, 'Cannot set approval mode.');
+	$proposalQuery = 'SELECT rowid, status, fk_user_creat, fk_user_decision FROM '.$prefix.'dynamicprices_sale_proposal WHERE entity = 1 AND fk_product = 93100 ORDER BY rowid';
+
+	checkActivationUpgrade($writeRexelTariff->invoke($rexelsync, $tariff, 70.0, $config, $user) > 0, 'The purchase triggering the first proposal failed.');
+	$rows = activationQuery($proposalQuery);
+	$first = $db->fetch_object($rows);
+	checkActivationUpgrade($db->num_rows($rows) === 1 && $first->status === 'pending' && (int) $first->fk_user_creat === 93002, 'The purchase must open one attributed proposal.');
+	checkActivationUpgrade($approval->decide((int) $first->rowid, $product, $user, 1, false, 'Recette du rejet') === 1, 'The reviewer must be able to reject a proposal.');
+	checkActivationUpgrade(update_customer_prices_from_cost_price($db, $user, $langs, $conf, 93100) === 0, 'A replay of a rejected proposal must have no effect.');
+	$rows = activationQuery($proposalQuery);
+	$rejected = $db->fetch_object($rows);
+	checkActivationUpgrade($db->num_rows($rows) === 1 && $rejected->status === 'rejected' && (int) $rejected->fk_user_decision === 93002, 'Replaying a rejection must keep only the original decision.');
+
+	checkActivationUpgrade($writeRexelTariff->invoke($rexelsync, $tariff, 80.0, $config, $user) > 0, 'The purchase triggering the second proposal failed.');
+	$rows = activationQuery($proposalQuery);
+	$db->fetch_object($rows);
+	$stale = $db->fetch_object($rows);
+	checkActivationUpgrade($db->num_rows($rows) === 2 && $stale->status === 'pending', 'A different purchase must open a new proposal.');
+
+	$changedPolicy = array_replace($policy, array('revision' => str_repeat('a', 32)));
+	checkActivationUpgrade(dolibarr_set_const($db, DynamicPricesSalesPolicy::SETTING, json_encode($changedPolicy), 'chaine', 0, '', 1) > 0, 'Cannot change the approval policy.');
+	checkActivationUpgrade($approval->decide((int) $stale->rowid, $product, $user, 1, true, '') === 2, 'Approval must mark a proposal obsolete when the policy changed.');
+	checkActivationUpgrade(dolibarr_set_const($db, DynamicPricesSalesPolicy::SETTING, json_encode($policy), 'chaine', 0, '', 1) > 0, 'Cannot restore the initial proposal inputs.');
+	for ($run = 1; $run <= 2; $run++) {
+		checkActivationUpgrade(update_customer_prices_from_cost_price($db, $user, $langs, $conf, 93100) === 0, 'Recalculation before approval failed.');
+		$rows = activationQuery($proposalQuery);
+		$db->fetch_object($rows);
+		$obsolete = $db->fetch_object($rows);
+		$replacement = $db->fetch_object($rows);
+		checkActivationUpgrade($db->num_rows($rows) === 3 && $obsolete->status === 'obsolete' && $replacement->status === 'pending',
+			'Recalculation must keep the obsolete decision and produce exactly one replacement, pass '.$run.'.');
+	}
+	checkActivationUpgrade($db->num_rows(activationQuery('SELECT rowid FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100')) === 1,
+		'A rejection, obsolescence or recalculation must not publish the sale.');
+	checkActivationUpgrade($approval->decide((int) $replacement->rowid, $product, $user, 1, true, '') === 1, 'The new proposal must be approvable.');
+	checkActivationUpgrade($approval->decide((int) $replacement->rowid, $product, $user, 1, true, '') === 0, 'An already approved proposal must not publish again.');
+	$sales = activationQuery('SELECT price, fk_user_author FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100 ORDER BY rowid DESC');
+	$published = $db->fetch_object($sales);
+	checkActivationUpgrade($db->num_rows($sales) === 2 && (float) $published->price === 75.0 && (int) $published->fk_user_author === 93002,
+		'The reviewer must have published 75 exactly once in the native sales history.');
+	print "Sale approval: rejection, obsolescence, exactly one replacement after two recalculations and one native publication verified.\n";
 	exit;
 }
 
