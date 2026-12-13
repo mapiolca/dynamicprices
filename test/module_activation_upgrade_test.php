@@ -33,7 +33,9 @@ function activationQuery(string $sql)
 	global $db;
 
 	$result = $db->query($sql);
-	checkActivationUpgrade((bool) $result, $db->lasterror());
+	if (!$result) {
+		throw new RuntimeException('Fixture query failed: '.$db->lasterror());
+	}
 	return $result;
 }
 
