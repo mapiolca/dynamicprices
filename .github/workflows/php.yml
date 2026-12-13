@@ -169,7 +169,8 @@ jobs:
         ln -s "$PWD/dynamicprices-3.0.4" "$install_root/custom/dynamicsprices"
         php test/module_activation_upgrade_test.php seed
         unlink "$install_root/custom/dynamicsprices"
-        ln -s "$PWD" "$install_root/custom/dynamicsprices"
+        mkdir "$install_root/custom/dynamicsprices"
+        git archive HEAD | tar -xf - -C "$install_root/custom/dynamicsprices"
         php test/module_activation_upgrade_test.php upgrade
         ln -s "$PWD/pricelist-test" "$install_root/custom/pricelist"
         php test/module_activation_upgrade_test.php cron

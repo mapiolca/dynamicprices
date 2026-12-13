@@ -45,11 +45,11 @@ def check_costs(phase):
 
 def main():
     admin = login("dynamicprices-admin-ci")
-    _, denied = fetch(admin, PAGE)
+    status, denied = fetch(admin, PAGE + "?lang=en_US")
+    assert denied.strip() != "Include of main fails", "The installed page could not load Dolibarr"
     assert 'id="actionlogin"' not in denied, "The fixture admin did not authenticate"
-    assert "Access denied" in denied and 'value="confirm"' not in denied, (
-        "The administrator without the functional right could open the mass update page"
-    )
+    assert 'value="confirm"' not in denied, "The administrator without the functional right could open the form"
+    assert status == 403 or "Access denied" in denied, f"Expected a native denial, received HTTP {status}"
 
     editor = login("dynamicprices-mass-ci")
     status, page = fetch(editor, PAGE)
