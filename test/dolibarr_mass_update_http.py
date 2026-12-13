@@ -1,5 +1,7 @@
 """Exercise the mass cost update page with real Dolibarr sessions in CI."""
 
+import csv
+import io
 import re
 import subprocess
 from http.cookiejar import CookieJar
@@ -55,8 +57,16 @@ def main():
     status, page = fetch(editor, PAGE)
     assert status == 200 and 'name="search_product"' in page, "The authorized mass page did not load"
     status, preview = fetch(editor, PAGE, action="preview", token=read_token(page), search_product="DP-")
-    assert status == 200 and "DP-CRON-CI" in preview and "DP-KIT-CI" in preview
+    assert status == 200 and "DP-CRON-CI" in preview and "DP-A-KIT-CI" in preview
     assert "DP-FOREIGN-CI" not in preview, "The preview exposed the product from the other entity"
+    status, csv_preview = fetch(
+        editor, PAGE, action="export_csv", token=read_token(preview), search_product="DP-",
+    )
+    assert status == 200, "The preview export did not load"
+    rows = list(csv.DictReader(io.StringIO(csv_preview)))
+    assert [row["product_ref"] for row in rows] == ["DP-A-KIT-CI", "DP-CRON-CI"], (
+        "The preview should keep the reference order, with the kit displayed first"
+    )
     check_costs("mass-before")
 
     _, missing = fetch(editor, PAGE, action="confirm", search_product="DP-")
@@ -67,7 +77,10 @@ def main():
     status, confirmed = fetch(editor, PAGE, action="confirm", token=read_token(page), search_product="DP-")
     assert status == 200 and "DP-CRON-CI" in confirmed, "The authorized confirmation did not complete"
     check_costs("mass-after")
-    print("Dolibarr HTTP: administrator denied without grant, read-only preview and protected confirmation verified.")
+    assert [float(row["new_dynamic_cost_price"]) for row in rows] == [60.0, 30.0], (
+        "The preview must apply the recalculated component cost to the kit"
+    )
+    print("Dolibarr HTTP: authorized mass update preserves display order and recalculates the component before its kit.")
 
 
 if __name__ == "__main__":

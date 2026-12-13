@@ -127,6 +127,7 @@ if ($phase === 'mass-seed') {
 	dolibarr_set_const($db, 'DYNAMICPRICES_COST_SOURCE_PRIORITY', 'supplier_average', 'chaine', 0, '', 1);
 	activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'pricelist (entity, fk_product, from_qty, price, fk_user_creation) VALUES (1, 93100, 5, 25, 93002)');
 	activationQuery('UPDATE '.MAIN_DB_PREFIX."product_fournisseur_price SET price = 30, unitprice = 30 WHERE entity = 1 AND ref_fourn = 'DP-CRON-BUY-CI'");
+	activationQuery('UPDATE '.MAIN_DB_PREFIX."product SET ref = 'DP-A-KIT-CI' WHERE entity = 1 AND rowid = 93101");
 	exit;
 }
 
