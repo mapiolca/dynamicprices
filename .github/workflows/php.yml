@@ -113,7 +113,18 @@ jobs:
         repository: Dolibarr/dolibarr
         ref: 769c7db907099643558e77d7002c109cfda919e5
         path: dolibarr-test
-        sparse-checkout: htdocs/core/triggers
+        sparse-checkout: |
+          htdocs/core/db
+          htdocs/core/lib
+          htdocs/core/modules
+          htdocs/core/triggers
+
+    - uses: actions/checkout@v4
+      with:
+        ref: ef65ebc052595361cf70191cfa27d89001621b06
+        path: dynamicprices-3.0.4
+        sparse-checkout: sql
+        persist-credentials: false
 
     - name: Supplier journal integration on MariaDB
       env:
@@ -122,6 +133,7 @@ jobs:
         SUPPLIER_JOURNAL_TEST_USER: journal_test
         SUPPLIER_JOURNAL_TEST_PASSWORD: journal_test
       run: |
+        php test/module_schema_upgrade_test.php dynamicprices-3.0.4/sql
         php test/supplier_price_journal_test.php
         php test/daily_digest_test.php
         php test/notifhub_test.php
