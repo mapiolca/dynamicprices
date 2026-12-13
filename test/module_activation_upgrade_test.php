@@ -282,11 +282,15 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 
 if ($phase === 'digest-smtp') {
 	require_once DOL_DOCUMENT_ROOT.'/cron/class/cronjob.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/modCron.class.php';
 	require_once DOL_DOCUMENT_ROOT.'/core/modules/modService.class.php';
 	require_once DOL_DOCUMENT_ROOT.'/core/modules/modSociete.class.php';
 	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/dynamicpricesdailydigest.class.php';
 
 	checkActivationUpgrade(!isModEnabled('notifhub'), 'The SMTP scenario requires a fresh installation without NotifHub.');
+	$cronModule = new modCron($db);
+	checkActivationUpgrade(isModEnabled('cron') || ($cronModule->init() === 1 && isModEnabled('cron')),
+		'The digest requires the native Scheduled Jobs module.');
 	$serviceModule = new modService($db);
 	$thirdPartyModule = new modSociete($db);
 	checkActivationUpgrade((isModEnabled('service') || $serviceModule->init() === 1)
