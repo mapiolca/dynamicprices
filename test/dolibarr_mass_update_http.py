@@ -1,4 +1,4 @@
-"""Exercise the mass cost update page with real Dolibarr sessions in CI."""
+"""Exercise dynamic price workflows with real Dolibarr sessions in CI."""
 
 import csv
 import io
@@ -111,8 +111,37 @@ def replay_supplier_tariff():
             raise RuntimeError(f"Native purchase API returned {error.code}: {response['error']['message']}") from None
 
 
+def approve_sale(proposal_id):
+    page = "/custom/dynamicsprices/supplierjournal/proposals.php"
+    details = f"{page}?id={proposal_id}&lang=en_US"
+    editor = login("dynamicprices-mass-ci")
+    status, body = fetch(editor, details)
+    assert status == 200 and re.search(r'<td>-29(?:[.,]0+)? → 15(?:[.,]0+)?</td>', body), (
+        "Expected the published and proposed margins at the same cost"
+    )
+    assert re.search(r'<td>-48[.,]\d+ % → 25(?:[.,]0+)? %</td>', body), "Expected both margins on cost"
+    assert re.search(r'<td>-93[.,]\d+ % → 20(?:[.,]0+)? %</td>', body), "Expected both margins on selling price"
+    form = re.search(
+        r'<form[^>]*>\s*<input[^>]*name="token"[^>]*>\s*<input[^>]*name="action" value="decide".*?</form>',
+        body,
+        re.DOTALL,
+    )
+    assert form and 'value="approve"' in form[0], "The authorized proposal did not render the decision form"
+    fetch(editor, page, action="decide", id=proposal_id, decision="approve")
+    _, pending = fetch(editor, details)
+    assert 'value="approve"' in pending, "An approval without CSRF token changed the proposal"
+
+    status, decided = fetch(
+        editor, page, action="decide", id=proposal_id, decision="approve", token=read_token(pending),
+    )
+    assert status == 200 and 'value="approve"' not in decided, "The native approval did not close the decision form"
+    print("Dolibarr HTTP: displayed both margins, refused a missing CSRF token and approved the replacement.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["supplier"]:
         replay_supplier_tariff()
+    elif len(sys.argv) == 3 and sys.argv[1] == "approval":
+        approve_sale(int(sys.argv[2]))
     else:
         main()

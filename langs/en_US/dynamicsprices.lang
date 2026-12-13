@@ -329,6 +329,7 @@ DynamicPricesPreviousSales=Published price excluding tax
 DynamicPricesProposedSales=New price excluding tax
 DynamicPricesPreviousMinimum=Published minimum excluding tax
 DynamicPricesProposedMinimum=New minimum excluding tax
+DynamicPricesProposalMarginComparison=Margins compare the published and proposed prices using the same reference cost.
 DynamicPricesProposalMargin=Margin excluding tax
 DynamicPricesProposalMarginOnCost=Margin on cost
 DynamicPricesProposalMarginOnSales=Margin on selling price

@@ -102,6 +102,7 @@ if (is_object($row)) {
 		$cost = $snapshot['inputs']['cost'] ?? null;
 		print '<p>'.$langs->trans('DynamicPricesProposalCost').' '.$formatAmount($cost);
 		print ' · '.$langs->trans('VAT').' '.price((float) $snapshot['vat']).' %</p>';
+		print '<p>'.$langs->trans('DynamicPricesProposalMarginComparison').'</p>';
 		print '<div class="div-table-responsive-no-min"><table class="tagtable liste centpercent"><tr class="liste_titre">';
 		foreach (array('PriceLevel', 'DynamicPricesPreviousSales', 'DynamicPricesProposedSales',
 			'DynamicPricesPreviousMinimum', 'DynamicPricesProposedMinimum', 'DynamicPricesProposalMargin',
@@ -112,13 +113,22 @@ if (is_object($row)) {
 		foreach ($snapshot['levels'] as $level => $line) {
 			$before = $line['before'];
 			$after = $line['after'];
-			$margin = $cost === null ? null : (float) price2num($after['price'] - $cost, 'MU');
-			$marginOnCost = $margin === null || (float) $cost == 0 ? '–' : price($margin / $cost * 100).' %';
-			$marginOnSales = $margin === null || (float) $after['price'] == 0 ? '–' : price($margin / $after['price'] * 100).' %';
+			$marginColumns = array();
+			foreach (array($before['price'] ?? null, $after['price']) as $sellingPrice) {
+				$margin = $cost === null || $sellingPrice === null ? null : (float) price2num($sellingPrice - $cost, 'MU');
+				$marginColumns[] = array(
+					$formatAmount($margin),
+					$margin === null || (float) $cost == 0 ? '–' : price($margin / $cost * 100).' %',
+					$margin === null || (float) $sellingPrice == 0 ? '–' : price($margin / $sellingPrice * 100).' %',
+				);
+			}
 			print '<tr class="oddeven"><td>'.(int) $level.'</td><td>'.$formatAmount($before['price'] ?? null).'</td>';
 			print '<td>'.$formatAmount($after['price']).'</td><td>'.$formatAmount($before['price_min'] ?? null).'</td>';
-			print '<td>'.$formatAmount($after['price_min']).'</td><td>'.$formatAmount($margin).'</td>';
-			print '<td>'.$marginOnCost.'</td><td>'.$marginOnSales.'</td></tr>';
+			print '<td>'.$formatAmount($after['price_min']).'</td>';
+			foreach ($marginColumns[0] as $index => $beforeMargin) {
+				print '<td>'.$beforeMargin.' → '.$marginColumns[1][$index].'</td>';
+			}
+			print '</tr>';
 		}
 		print '</table></div>';
 		if ($canDecide && $row->status === 'pending') {

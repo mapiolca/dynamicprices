@@ -244,7 +244,9 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 	}
 	checkActivationUpgrade($db->num_rows(activationQuery('SELECT rowid FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100')) === 1,
 		'A rejection, obsolescence or recalculation must not publish the sale.');
-	checkActivationUpgrade($approval->decide((int) $replacement->rowid, $product, $user, 1, true, '') === 1, 'The new proposal must be approvable.');
+	$httpResult = 1;
+	passthru('python3 '.escapeshellarg(__DIR__.'/dolibarr_mass_update_http.py').' approval '.((int) $replacement->rowid), $httpResult);
+	checkActivationUpgrade($httpResult === 0, 'The new proposal must display the margin comparison and accept a native HTTP approval.');
 	checkActivationUpgrade($approval->decide((int) $replacement->rowid, $product, $user, 1, true, '') === 0, 'An already approved proposal must not publish again.');
 	$sales = activationQuery('SELECT price, fk_user_author FROM '.$prefix.'product_price WHERE entity = 1 AND fk_product = 93100 ORDER BY rowid DESC');
 	$published = $db->fetch_object($sales);

@@ -331,6 +331,7 @@ DynamicPricesPreviousSales=Prix publié HT
 DynamicPricesProposedSales=Nouveau prix HT
 DynamicPricesPreviousMinimum=Minimum publié HT
 DynamicPricesProposedMinimum=Nouveau minimum HT
+DynamicPricesProposalMarginComparison=Les marges comparent le prix publié et le prix proposé avec le même coût de référence.
 DynamicPricesProposalMargin=Marge HT
 DynamicPricesProposalMarginOnCost=Marge sur coût
 DynamicPricesProposalMarginOnSales=Taux de marque
