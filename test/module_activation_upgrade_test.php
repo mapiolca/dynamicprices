@@ -60,7 +60,8 @@ if ($phase === 'seed') {
 		$module = new modDynamicsPrices($db);
 		checkActivationUpgrade($module->version === '3.0.4' && $module->init() === 1, 'Cannot activate DynamicPrices 3.0.4 in entity '.$entity.': '.$module->error);
 		dolibarr_set_const($db, 'DYNAMICPRICES_COST_ENABLE', '0', 'yesno', 1, '', $entity);
-		dolibarr_set_const($db, 'DYNAMICPRICES_COST_SOURCE_PRIORITY', '', 'chaine', 0, '', $entity);
+		// The native setter deletes the row when passed an empty string. Preserve an explicit blank in the fixture.
+		activationQuery('UPDATE '.MAIN_DB_PREFIX."const SET value = '' WHERE name = 'DYNAMICPRICES_COST_SOURCE_PRIORITY' AND entity = ".$entity);
 		activationQuery('INSERT INTO '.MAIN_DB_PREFIX.'user_rights (entity, fk_user, fk_id) VALUES ('.$entity.', 93001, 45000201)');
 		activationQuery('INSERT INTO '.MAIN_DB_PREFIX."c_email_templates (entity, module, type_template, label, defaultfortype, topic, content, datec) VALUES (".$entity.", 'dynamicsprices', 'dynamicsprices', 'Recette ".$entity."', 1, 'Sujet existant', 'Corps existant', NOW())");
 	}
