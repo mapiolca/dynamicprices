@@ -38,11 +38,11 @@ require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
 class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 {
 	/**
-	 * Keep track of products already processed during the current request.
+	 * Guard against re-entry while a supplier change is being propagated.
 	 *
-	 * @var array<int,bool>
+	 * @var array<string,bool>
 	 */
-	private static $processedProductsInRequest = array();
+	private static $supplierRecalculationsInProgress = array();
 
 	/**
 	* Constructor
@@ -102,30 +102,34 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		if (getDolGlobalString('LMDB_SUPPLIER_BUYPRICE_ALTERED') && in_array($action, $buyPriceActions, true)) {
 			dol_include_once('/product/class/product.class.php');
 			$productId = $this->resolveProductIdFromTriggerAction($db, $action, $object);
-			if (!$this->shouldProcessProductForAction($productId)) {
-				dol_syslog(__METHOD__." - Skip duplicated recompute for product ".$productId." on action ".$action, LOG_DEBUG);
+			$key = ((int) $conf->entity).':'.$productId;
+			if ($productId <= 0 || isset(self::$supplierRecalculationsInProgress[$key])) {
 				return 0;
 			}
-			$product = new Product($db);
-			if ($productId > 0 && $product->fetch($productId) > 0) {
-				if (!in_array((int) $product->type, array(Product::TYPE_PRODUCT, Product::TYPE_SERVICE), true)) {
+			self::$supplierRecalculationsInProgress[$key] = true;
+			try {
+				$product = new Product($db);
+				if ($product->fetch($productId) > 0
+					&& !in_array((int) $product->type, array(Product::TYPE_PRODUCT, Product::TYPE_SERVICE), true)) {
 					return 0;
 				}
-			}
-			if ($productId > 0) {
-				call_user_func($updateFunction, $db, $user, $langs, $conf, $productId);
+
+				$updateFunction($db, $user, $langs, $conf, $productId);
+				$processed = array($productId => true);
 				$pendingParentKits = getDolGlobalInt('DYNAMICPRICES_COST_RECALC_KITS', 1) ? dynamicsprices_get_parent_kits($db, $productId) : array();
 				while (!empty($pendingParentKits)) {
 					$kitId = (int) array_shift($pendingParentKits);
-					if (!$this->shouldProcessProductForAction($kitId)) {
-						dol_syslog(__METHOD__." - Skip duplicated recompute for parent kit ".$kitId." after product ".$productId, LOG_DEBUG);
+					if ($kitId <= 0 || isset($processed[$kitId])) {
 						continue;
 					}
-					call_user_func($updateFunction, $db, $user, $langs, $conf, $kitId);
+					$processed[$kitId] = true;
+					$updateFunction($db, $user, $langs, $conf, $kitId);
 					foreach (dynamicsprices_get_parent_kits($db, $kitId) as $parentKitId) {
 						$pendingParentKits[] = (int) $parentKitId;
 					}
 				}
+			} finally {
+				unset(self::$supplierRecalculationsInProgress[$key]);
 			}
 		}
 
@@ -372,26 +376,6 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		}
 
 		return 0;
-	}
-
-	/**
-	 * Ensure a product is recalculated only once per request for trigger actions.
-	 *
-	 * @param int    $productId Product id
-	 * @return bool
-	 */
-	private function shouldProcessProductForAction($productId)
-	{
-		if ($productId <= 0) {
-			return false;
-		}
-
-		if (!isset(self::$processedProductsInRequest[$productId])) {
-			self::$processedProductsInRequest[$productId] = true;
-			return true;
-		}
-
-		return false;
 	}
 
 	/**

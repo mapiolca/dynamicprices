@@ -86,7 +86,11 @@ class Product extends CommonObject {
 		return $this->db->query('INSERT INTO '.MAIN_DB_PREFIX.'product_price (fk_product, price_level, price, price_min, price_ttc, price_min_ttc, tva_tx) VALUES ('.implode(',', $row).')') ? 1 : -1;
 	}
 }
-class DolibarrApi { public $request_data = array(); }
+class DolibarrApi {}
+class TestRestException extends RuntimeException {
+	public function __construct($code, $message) { parent::__construct($message, $code); }
+}
+class_alias(TestRestException::class, 'Luracast\Restler\RestException');
 class DoliDB {}
 class SalesResult {
 	public $rows;
@@ -380,6 +384,17 @@ $p = resetSales(); $user->denied = array('dynamicsprices/cost/write');
 expect(publish($p) === 1, 'Mass-update permission can authorize an automatic sales update');
 $p = resetSales(); $db->preferences['1:10'] = 0;
 expect((new Cron_DynamicsPrices($db))->updatePrices() === 0 && !$db->prices && isset($db->costs['1:10']), 'Cron preserves disabled sales and updates costs');
+// A native cron run must honor PriceList in both sales engines while updating cost.
+foreach (array(0, 1) as $fromCost) {
+	$p = resetSales();
+	$globals['LMDB_COST_PRICE_ONLY'] = $fromCost;
+	$modules['pricelist'] = true;
+	$db->tariffs[] = tariff();
+	$cron = new Cron_DynamicsPrices($db);
+	expect($cron->updatePrices() === 0, 'Cron completes with a PriceList lock');
+	expect((float) ($db->costs['1:10']['dynamic_cost_price'] ?? 0) === 88.0, 'Cron updates cost with the PriceList lock');
+	expect(!$db->prices, 'Cron leaves the selling price unchanged with the PriceList lock');
+}
 $p = resetSales(); $db->failContains = 'INSERT INTO '.MAIN_DB_PREFIX.'product_price';
 $cron = new Cron_DynamicsPrices($db);
 expect($cron->updatePrices() !== 0 && !$db->prices && !$db->costs, 'Cron rolls back an observed publication error');
@@ -395,9 +410,28 @@ foreach (array('missing', 'foreign', 'denied') as $case) {
 	if ($case === 'denied') { $user->denied = array('produit/lire'); }
 	expect((new DynamicPricesSalesManagement($db))->setManaged(10, true, $user) < 0 && !$db->costs && !$db->prices && $db->preferences['1:10'] === 0, 'Invalid component cannot enter reactivation: '.$case);
 }
-// A cron user needs its own functional right even with an administrator role.
-$p = resetSales(); $user->admin = 1; $user->denied = array('dynamicsprices/cost/massupdate');
-expect((new Cron_DynamicsPrices($db))->updatePrices() !== 0 && !$db->costs && !$db->prices, 'Cron does not elevate an administrator');
+// Scheduled publication uses the entity and keeps the actor for audit.
+foreach (array(0, 1) as $fromCost) {
+	$p = resetSales();
+	$globals['LMDB_COST_PRICE_ONLY'] = $fromCost;
+	$user->denied = array('dynamicsprices/cost/write', 'dynamicsprices/cost/massupdate', 'produit/creer');
+	$_POST['scheduled'] = '1';
+	expect(publish($p) === 0 && !$db->prices, 'A request parameter cannot authorize interactive publication');
+	unset($_POST['scheduled']);
+	$cron = new Cron_DynamicsPrices($db);
+	$cron->entity = 1;
+	expect($cron->updatePrices() === 0 && count($db->prices) === 1 && isset($db->costs['1:10']),
+		'The scheduled job recalculates and publishes without actor rights');
+	$proposal = array_values($db->proposals)[0] ?? array();
+	expect((int) ($proposal['fk_user_creat'] ?? 0) === $user->id, 'The scheduled actor remains in the audit trail');
+}
+$p = resetSales();
+$cron = new Cron_DynamicsPrices($db);
+$cron->entity = 2;
+expect($cron->updatePrices() !== 0 && !$db->costs && !$db->prices, 'Cron refuses an unexpected entity context');
+$cron->entity = 1;
+$user->socid = 123;
+expect($cron->updatePrices() !== 0 && !$db->costs && !$db->prices, 'Cron refuses an external account');
 
 // The existing cost API keeps its contract: exclusion never disables cost recalculation.
 foreach (array(false, true) as $locked) {
@@ -408,6 +442,24 @@ foreach (array(false, true) as $locked) {
 	expect((float) $result['dynamic_cost_price'] === 88.0 && !$db->prices, 'Cost API does not publish excluded sales');
 	$api->request_data = array('product_ids' => array(10));
 	expect($api->recalculateCosts()['updated'] === 1 && !$db->prices, 'Bulk cost API does not publish excluded sales');
+}
+
+$p = resetSales();
+$db->products[20] = array('entity' => 2, 'type' => 0);
+$api = new DynamicsPricesCostApi();
+try {
+	$api->recalculateCosts(array('product_ids' => array(10, 20)));
+	expect(false, 'An out-of-entity product must refuse the whole API batch');
+} catch (TestRestException $e) {
+	expect($e->getCode() === 404 && !$db->costs, 'An out-of-entity product cannot leave partial cost writes');
+}
+$user->admin = 1;
+$user->denied = array('dynamicsprices/cost/massupdate');
+try {
+	$api->recalculateCosts(array('product_ids' => array(10)));
+	expect(false, 'An administrator without the functional right must be refused');
+} catch (TestRestException $e) {
+	expect($e->getCode() === 403 && !$db->costs, 'API batch checks the functional right for administrators');
 }
 
 // Actual hooks: no UI outside the sale tab; no nested forms on native edit.
@@ -552,6 +604,21 @@ $db->prices[] = array('fk_product' => 20, 'price_level' => 1, 'price' => 50, 'pr
 expect(publish($p, true) === 0 && proposalStatus($db) === 'pending' && count($db->prices) === 1, 'Kits use the same policy');
 $db->prices[0]['price'] = 51;
 expect((new DynamicPricesSalesApproval($db))->decide(1, $p, $user, 1, true, '') === 2, 'A changed component price invalidates the kit proposal');
+$p = resetSales();
+setSalesMode('approval');
+$globals['LMDB_KIT_PRICE_FROM_COMPONENTS'] = 1;
+$user->denied = array('dynamicsprices/cost/write', 'dynamicsprices/cost/massupdate', 'produit/creer', 'produit/lire');
+$db->products[20] = array('entity' => 1, 'type' => 0);
+$db->components[10] = array(array('fk_product' => 20, 'fk_product_fils' => 20, 'qty' => 2, 'ref' => 'COMP'));
+$db->costs['1:20'] = array('rowid' => 20, 'dynamic_cost_price' => 30, 'calculation_status' => 1, 'status' => 1);
+$db->prices[] = array('fk_product' => 20, 'price_level' => 1, 'price' => 50, 'price_min' => 40, 'price_ttc' => 60, 'price_min_ttc' => 48);
+$cron = new Cron_DynamicsPrices($db);
+expect($cron->updatePrices() === 0 && proposalStatus($db) === 'pending' && count($db->prices) === 1,
+	'The scheduled job snapshots a kit without the audit account having product permissions');
+$proposal = array_values($db->proposals)[0];
+expect((int) $proposal['fk_product'] === 10 && (int) $proposal['fk_user_creat'] === $user->id, 'The scheduled kit proposal identifies the product and actor');
+expect($cron->updatePrices() === 0 && count($db->proposals) === 1 && count($db->prices) === 1,
+	'Repeating a scheduled kit calculation creates no duplicate or premature sale publication');
 $p = resetSales();
 setSalesMode('approval');
 expect(update_customer_prices_from_suppliers($db, $user, $langs, $conf, 10) === 0 && !$db->prices && $db->costs, 'Pending sales do not prevent recalculating costs');

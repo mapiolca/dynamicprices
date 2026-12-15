@@ -260,9 +260,10 @@ class DynamicPricesCostService
 	 *
 	 * @param int|string $fk_product Product id
 	 * @param array<string,mixed> $context Context
+	 * @param array<int,float|null> $projectedComponentCosts Costs calculated in the current batch, keyed by product
 	 * @return array<string,mixed>
 	 */
-	public function calculateProductCost($fk_product, $context = array())
+	public function calculateProductCost($fk_product, $context = array(), array $projectedComponentCosts = array())
 	{
 		global $conf;
 
@@ -312,7 +313,7 @@ class DynamicPricesCostService
 				return $result;
 			}
 
-			return $this->calculateKitCost($result, $kitComponents, $entity);
+			return $this->calculateKitCost($result, $kitComponents, $entity, $projectedComponentCosts);
 		}
 
 		$supplierAveragePrice = $this->getSupplierAveragePrice($productId, $entity);
@@ -349,6 +350,44 @@ class DynamicPricesCostService
 		$result['calculation_hash'] = $this->buildCalculationHash($result);
 
 		return $result;
+	}
+
+	/**
+	 * Calculate a batch of authorized products before writing any costs.
+	 *
+	 * @param array<int,int|bool> $kitsByProductId Whether each selected product is a kit
+	 * @param array<string,mixed> $context Calculation context
+	 * @return array<int,array<string,mixed>> Calculations in dependency order
+	 */
+	public function calculateProductCosts(array $kitsByProductId, array $context = array()): array
+	{
+		require_once __DIR__.'/../lib/dynamicsprices.lib.php';
+
+		$productIds = array();
+		$kits = array();
+		foreach ($kitsByProductId as $id => $isKit) {
+			if ($isKit) {
+				$kits[] = array('id' => $id);
+			} else {
+				$productIds[] = $id;
+			}
+		}
+		foreach (dynamicsprices_sort_kits_for_recalculation($this->db, $kits) as $kit) {
+			$productIds[] = (int) $kit['id'];
+		}
+
+		// A selected component with no successful calculation must not supply a stale cost.
+		$projectedCosts = array_fill_keys($productIds, null);
+		$calculations = array();
+		foreach ($productIds as $id) {
+			$calculation = $this->calculateProductCost($id, $context, $projectedCosts);
+			$calculations[$id] = $calculation;
+			if ($calculation['calculation_status'] > 0 && $calculation['dynamic_cost_price'] !== null) {
+				$projectedCosts[$id] = (float) $calculation['dynamic_cost_price'];
+			}
+		}
+
+		return $calculations;
 	}
 
 	/**
@@ -899,9 +938,10 @@ class DynamicPricesCostService
 	 * @param array<string,mixed> $result Base calculation result
 	 * @param array<int,array{id:int,ref:string,qty:float}> $components Kit components
 	 * @param int $entity Entity id
+	 * @param array<int,float|null> $projectedComponentCosts Costs calculated in the current batch
 	 * @return array<string,mixed>
 	 */
-	private function calculateKitCost(array $result, array $components, $entity)
+	private function calculateKitCost(array $result, array $components, $entity, array $projectedComponentCosts)
 	{
 		$componentDetails = array();
 		$missingComponents = array();
@@ -911,10 +951,16 @@ class DynamicPricesCostService
 			$componentId = (int) $component['id'];
 			$componentRef = (string) $component['ref'];
 			$quantity = (float) $component['qty'];
-			$record = $componentId > 0 && $componentId !== (int) $result['fk_product'] ? $this->getDynamicCostRecord($componentId, $entity) : null;
 			$componentCost = null;
-			if (is_object($record) && $record->dynamic_cost_price !== null && (int) $record->calculation_status > 0 && (int) $record->status > 0) {
-				$componentCost = (float) $record->dynamic_cost_price;
+			if ($componentId > 0 && $componentId !== (int) $result['fk_product']) {
+				if (array_key_exists($componentId, $projectedComponentCosts)) {
+					$componentCost = $projectedComponentCosts[$componentId];
+				} else {
+					$record = $this->getDynamicCostRecord($componentId, $entity);
+					if (is_object($record) && $record->dynamic_cost_price !== null && (int) $record->calculation_status > 0 && (int) $record->status > 0) {
+						$componentCost = (float) $record->dynamic_cost_price;
+					}
+				}
 			}
 
 			$subtotal = $componentCost !== null ? $componentCost * $quantity : null;

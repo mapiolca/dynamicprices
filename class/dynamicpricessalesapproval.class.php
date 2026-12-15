@@ -37,9 +37,10 @@ class DynamicPricesSalesApproval
 	 * @param SalesTargets $targets
 	 * @param int $entity
 	 * @param float $vat
+	 * @param bool $scheduled Trusted native job execution
 	 * @return int Published level count, or -1 on technical failure.
 	 */
-	public function submit($product, $actor, array $targets, int $entity, float $vat): int
+	public function submit($product, $actor, array $targets, int $entity, float $vat, bool $scheduled = false): int
 	{
 		$policy = DynamicPricesSalesPolicy::current();
 		if ($policy === null) {
@@ -62,7 +63,7 @@ class DynamicPricesSalesApproval
 			return $this->publish($product, $actor, $levels, $vat);
 		}
 
-		$inputs = $this->inputs($product, $actor, $entity);
+		$inputs = $this->inputs($product, $actor, $entity, $scheduled);
 		if ($inputs === null) {
 			return -1;
 		}
@@ -219,7 +220,7 @@ class DynamicPricesSalesApproval
 	}
 
 	/** @return array<string,mixed>|null */
-	private function inputs($product, $actor, int $entity): ?array
+	private function inputs($product, $actor, int $entity, bool $scheduled = false): ?array
 	{
 		$id = (int) $product->id;
 		$cost = new DynamicPricesCostService($this->db);
@@ -235,7 +236,7 @@ class DynamicPricesSalesApproval
 				return null;
 			}
 			$right = (int) $linked->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-			if (!$actor->hasRight($right, 'lire') || !checkUserAccessToObject($actor, array($right), $linked, 'product&product')) {
+			if (!$scheduled && (!$actor->hasRight($right, 'lire') || !checkUserAccessToObject($actor, array($right), $linked, 'product&product'))) {
 				return null;
 			}
 			$prices = dynamicsprices_get_component_prices_by_level($this->db, (int) $component['id']);

@@ -616,9 +616,10 @@ function dynamicsprices_get_product_ref_link($productId, $productRef)
  * @param array<int,array{targetrate:float,minrate:float}> $rules Rules by price level
  * @param float $tvaTx VAT rate
  * @param int $entity Current entity
+ * @param bool $scheduled Trusted native job execution
  * @return int Updated row count, 0 when excluded, -1 on publication error
  */
-function dynamicsprices_update_prices_from_base($db, $user, $product, $basePrice, $rules, $tvaTx, $entity)
+function dynamicsprices_update_prices_from_base($db, $user, $product, $basePrice, $rules, $tvaTx, $entity, bool $scheduled = false)
 {
 	$targets = array();
 	foreach ($rules as $level => $rule) {
@@ -627,7 +628,7 @@ function dynamicsprices_update_prices_from_base($db, $user, $product, $basePrice
 			'price_min' => $basePrice * (1 + ((float) $rule['minrate'] / 100)),
 		);
 	}
-	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static fn () => $targets);
+	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static fn () => $targets, $scheduled);
 }
 
 /**
@@ -639,13 +640,14 @@ function dynamicsprices_update_prices_from_base($db, $user, $product, $basePrice
  * @param int $entity
  * @param float $vat
  * @param callable():array<int,array{price:float,price_min:float}>|false $calculate
+ * @param bool $scheduled Trusted native job execution
  * @return int
  */
-function dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $vat, callable $calculate)
+function dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $vat, callable $calculate, bool $scheduled = false)
 {
 	global $conf;
 	if (!isModEnabled('dynamicsprices') || !empty($user->socid)
-		|| (!$user->hasRight('dynamicsprices', 'cost', 'write') && !$user->hasRight('dynamicsprices', 'cost', 'massupdate'))) {
+		|| (!$scheduled && !$user->hasRight('dynamicsprices', 'cost', 'write') && !$user->hasRight('dynamicsprices', 'cost', 'massupdate'))) {
 		return 0;
 	}
 	if ((int) $entity !== (int) $conf->entity || (int) $product->id <= 0
@@ -655,7 +657,7 @@ function dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $vat, 
 	}
 
 	$feature = (int) $product->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-	if (!$user->hasRight($feature, 'creer') || !checkUserAccessToObject($user, array($feature), $product, 'product&product')) {
+	if (!$scheduled && (!$user->hasRight($feature, 'creer') || !checkUserAccessToObject($user, array($feature), $product, 'product&product'))) {
 		return 0;
 	}
 	if ($db->begin() <= 0) {
@@ -680,7 +682,7 @@ function dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $vat, 
 		$result = 0;
 		if ($state['managed']) {
 			$targets = $calculate();
-			$result = $targets === false ? -1 : $workflow->submit($product, $user, $targets, (int) $entity, (float) $vat);
+			$result = $targets === false ? -1 : $workflow->submit($product, $user, $targets, (int) $entity, (float) $vat, $scheduled);
 		}
 		if ($result < 0 || !$db->query('RELEASE SAVEPOINT '.$savepoint) || $db->commit() <= 0) {
 			throw new RuntimeException('Sales policy or commit failed');
@@ -807,11 +809,12 @@ function dynamicsprices_get_latest_price_for_level($db, $productId, $level)
  * @param list<array{id:int,qty:float}> $components Kit components
  * @param float $tvaTx VAT rate
  * @param int $entity Current entity
+ * @param bool $scheduled Trusted native job execution
  * @return int Updated row count, 0 when excluded, -1 on publication error
  */
-function dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tvaTx, $entity)
+function dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tvaTx, $entity, bool $scheduled = false)
 {
-	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static function () use ($db, $user, $components) {
+	return dynamicsprices_apply_sales_policy($db, $user, $product, $entity, $tvaTx, static function () use ($db, $user, $components, $scheduled) {
 		$totals = array();
 		foreach ($components as $component) {
 			$linked = new Product($db);
@@ -820,7 +823,7 @@ function dynamicsprices_update_kit_prices_from_components($db, $user, $product, 
 				return false;
 			}
 			$feature = (int) $linked->type === Product::TYPE_SERVICE ? 'service' : 'produit';
-			if (!$user->hasRight($feature, 'lire') || !checkUserAccessToObject($user, array($feature), $linked, 'product&product')) {
+			if (!$scheduled && (!$user->hasRight($feature, 'lire') || !checkUserAccessToObject($user, array($feature), $linked, 'product&product'))) {
 				return false;
 			}
 			$prices = dynamicsprices_get_component_prices_by_level($db, $component['id']);
@@ -834,10 +837,11 @@ function dynamicsprices_update_kit_prices_from_components($db, $user, $product, 
 			}
 		}
 		return $totals;
-	});
+	}, $scheduled);
 }
 
-function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $productid = 0)
+/** @param bool $scheduled Trusted execution context selected only by the native job */
+function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $productid = 0, bool $scheduled = false)
 {
 
 
@@ -918,7 +922,7 @@ function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $produ
 		if ($rules === false) {
 			return -1;
 		}
-		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $avgPrice, $rules, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $avgPrice, $rules, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}
@@ -945,13 +949,13 @@ function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $produ
 		}
 		if (getDolGlobalInt('LMDB_KIT_PRICE_FROM_COMPONENTS')) {
 		$components = dynamicsprices_get_kit_components($db, $prodid);
-		$priceResult = dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}
 		$nb_line += $priceResult;
 		} else {
-		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $costPrice, $rules, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $costPrice, $rules, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}
@@ -966,7 +970,8 @@ function update_customer_prices_from_suppliers($db, $user, $langs, $conf, $produ
 
 }
 
-function update_customer_prices_from_cost_price($db, $user, $langs, $conf, $productid = 0)
+/** @param bool $scheduled Trusted execution context selected only by the native job */
+function update_customer_prices_from_cost_price($db, $user, $langs, $conf, $productid = 0, bool $scheduled = false)
 {
 
 
@@ -1048,7 +1053,7 @@ function update_customer_prices_from_cost_price($db, $user, $langs, $conf, $prod
 		if ($rules === false) {
 			return -1;
 		}
-		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $currentCost, $rules, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $currentCost, $rules, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}
@@ -1075,13 +1080,13 @@ function update_customer_prices_from_cost_price($db, $user, $langs, $conf, $prod
 		}
 		if (getDolGlobalInt('LMDB_KIT_PRICE_FROM_COMPONENTS')) {
 		$components = dynamicsprices_get_kit_components($db, $prodid);
-		$priceResult = dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_kit_prices_from_components($db, $user, $product, $components, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}
 		$nb_line += $priceResult;
 		} else {
-		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $costPrice, $rules, $tva_tx, $entity);
+		$priceResult = dynamicsprices_update_prices_from_base($db, $user, $product, $costPrice, $rules, $tva_tx, $entity, $scheduled);
 		if ($priceResult < 0) {
 			return -1;
 		}

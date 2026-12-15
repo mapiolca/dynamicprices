@@ -741,8 +741,8 @@ class modDynamicsPrices extends DolibarrModules
 		// Create tables of module at module activation
 		//$result = $this->_load_tables('/install/mysql/', 'dynamicsprices');
 		$result = $this->_load_tables('/dynamicsprices/sql/');
-		if ($result < 0) {
-			return -1; // Do not activate module if error 'not allowed' returned when loading module SQL queries (the _load_table run sql with run_sql with the error allowed parameter set to 'default')
+		if ($result <= 0) {
+			return -1; // The native loader returns 0 when the SQL files cannot be loaded.
 		}
 		$result = $this->ensureCommercialCategoryColumns();
 		if ($result < 0) {

@@ -24,7 +24,7 @@ register_shutdown_function(static function () use ($includes) {
 	}
 });
 
-class CommonObject {}
+class CommonObject { public DoliDB $db; }
 class DoliDB
 {
 	public int $failFor = 0;
@@ -47,6 +47,7 @@ class DoliDB
 	public function rollback(): bool { return $this->pdo->rollBack(); }
 	public function idate(int $timestamp): string { return gmdate('Y-m-d H:i:s', $timestamp); }
 	public function escape(string $str): string { return substr($this->pdo->quote($str), 1, -1); }
+	public function plimit(int $limit, int $offset): string { return " LIMIT $limit OFFSET $offset"; }
 	public function lasterror(): string { return 'simulated failure'; }
 	public function last_insert_id(string $table): string { return $this->pdo->lastInsertId(); }
 }
@@ -229,5 +230,30 @@ checkSame(0, $cron->sendNotifications(), 'Second entity run succeeds');
 checkSame(0, $cron->sendNotifications(), 'Second entity replay succeeds');
 checkSame(1, (int) $pdo->query("SELECT COUNT(*) FROM $notifications WHERE entity = 2 AND fk_user_target = 21")->fetchColumn(), 'Second entity receives only its event');
 checkSame(13, count($results()), 'No duplicate or cross-entity notifications');
+
+if ($apiPath !== false) {
+	$reads = MAIN_DB_PREFIX.'notifhub_notification_read';
+	$ddl = str_replace('llx_', MAIN_DB_PREFIX, file_get_contents($apiPath.'/sql/llx_notifhub_notification_read.sql'));
+	if ($sqlite) {
+		$ddl = preg_replace('/INT\s+NOT NULL AUTO_INCREMENT/i', 'INTEGER NOT NULL', $ddl);
+		$ddl = str_replace(' ENGINE=InnoDB', '', $ddl);
+	}
+	$pdo->exec($ddl);
+	require_once $apiPath.'/class/notifhubnotification.class.php';
+	$bell = new NotifHubNotification($db);
+	$viewer = new User();
+
+	$viewer->fetch(21);
+	checkSame(1, count($bell->getListForUser($viewer)), 'The native bell returns the target notification in TEST 2');
+	$viewer->fetch(11);
+	checkSame(array(), $bell->getListForUser($viewer), 'A recipient from TEST 1 sees no notifications in TEST 2');
+	$conf->entity = 1;
+	$items = $bell->getListForUser($viewer);
+	checkSame(6, count($items), 'The native bell returns all six distinct notifications for recipient 11');
+	checkSame(array('dynamicsprices'), array_values(array_unique(array_column($items, 'module_source'))), 'The source survives the bell projection');
+	checkSame(count($items), count(array_unique(array_column($items, 'id'))), 'The native bell contains no duplicate notifications');
+	$viewer->fetch(13);
+	checkSame(array(), $bell->getListForUser($viewer), 'Another recipient in TEST 1 sees none of the targeted notifications');
+}
 
 echo 'NotifHub tests passed ('.($sqlite ? 'SQLite' : 'MariaDB').', '.($apiPath === false ? 'API fixture' : 'real NotifHub API').").\n";
