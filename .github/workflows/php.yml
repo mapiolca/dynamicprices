@@ -136,8 +136,15 @@ jobs:
     - uses: actions/checkout@v4
       with:
         repository: mapiolca/rexelsync
-        ref: b8d2b7641837dd5e18d7931df061a3030d32d46b
+        ref: dc5da68e3f7c6618c82b4221e70b50bf52b9c824
         path: rexelsync-test
+        persist-credentials: false
+
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/powrsync
+        ref: 2457c1d0aeb48b0eac70b7a55c91032a9f9f46f5
+        path: powrsync-test
         persist-credentials: false
 
     - name: Supplier journal integration on MariaDB
@@ -204,6 +211,8 @@ jobs:
           exit 1
         fi
         php test/module_activation_upgrade_test.php supplier-verify
+        ln -s "$PWD/powrsync-test" "$install_root/custom/powrsync"
+        php test/module_activation_upgrade_test.php connector-replay
 
         export DYNAMICPRICES_RECIPE_SMTP_PORT="${{ job.services.mailpit.ports[1025] }}"
         mailpit="http://127.0.0.1:${{ job.services.mailpit.ports[8025] }}"

@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 $phase = $argv[1] ?? '';
 $core = realpath((string) getenv('SUPPLIER_JOURNAL_TEST_CORE'));
-if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify', 'digest-smtp'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
+if (!in_array($phase, array('seed', 'upgrade', 'cron', 'mass-seed', 'mass-before', 'mass-after', 'api-mass', 'supplier-seed', 'supplier-verify', 'digest-smtp', 'connector-replay'), true) || !$core || getenv('GITHUB_ACTIONS') !== 'true') {
 	throw new RuntimeException('Run this test only on the disposable Dolibarr installation in CI.');
 }
 
@@ -277,6 +277,57 @@ if ($phase === 'supplier-seed' || $phase === 'supplier-verify') {
 			&& (int) $preference->fk_user_modif === $author, 'Incorrect switch preference or author for fixture product '.$fixtureId);
 	}
 	print "Sale switch: re-enable published once, and the locked preference and author were preserved.\n";
+	exit;
+}
+
+if ($phase === 'connector-replay') {
+	require_once DOL_DOCUMENT_ROOT.'/custom/powrsync/core/modules/modPowrSync.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/powrsync/class/powrsync.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/rexelsync/class/rexelsync.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/dynamicsprices/class/cron_supplierjournal.class.php';
+
+	$module = new modPowrSync($db);
+	checkActivationUpgrade($module->init() === 1 && isModEnabled('powrsync'), 'Cannot activate native PowrSync: '.$module->error);
+	$prefix = MAIN_DB_PREFIX;
+	activationQuery('INSERT IGNORE INTO '.$prefix.'user_rights (entity, fk_user, fk_id) VALUES (1, 93002, 45001302)');
+	checkActivationUpgrade($user->fetch(93002) > 0 && $user->getrights() >= 0, 'Cannot load the authorized connector account.');
+	dolibarr_set_const($db, 'POWRSYNC_DEFAULT_VAT_RATE', '0', 'chaine', 0, '', 1);
+	$powr = new PowrSync($db);
+	$rexel = new RexelSync($db);
+	$writeRexel = new ReflectionMethod($rexel, 'updateSupplierPrice');
+	$tariff = array(
+		'fk_product' => 93100, 'price_line_id' => 93201, 'ref_fourn' => 'DP-JOURNAL-CI',
+		'quantity' => 1, 'fk_availability' => 0, 'tva_tx' => 0, 'charges' => 0,
+		'remise_percent' => 0, 'remise' => 0, 'delivery_time_days' => 0,
+		'supplier_reputation' => '', 'desc_fourn' => '',
+	);
+	$boundary = $db->fetch_object(activationQuery('SELECT MAX(rowid) AS last_event FROM '.$prefix.'dynamicprices_supplier_price_log'));
+	checkActivationUpgrade($powr->updateSupplierPrice(93202, 93102, 93102, 'DP-JOURNAL-CI', 95.0, $user) === -1, 'PowrSync accepted a foreign tariff.');
+	checkActivationUpgrade($powr->updateSupplierPrice(93201, 93100, 93100, 'DP-JOURNAL-CI', 85.0, $user) === 1, 'PowrSync could not write the existing line: '.$powr->error);
+	foreach (array(85.0, 90.0, 90.0) as $amount) {
+		checkActivationUpgrade($writeRexel->invoke($rexel, $tariff, $amount, array('supplier_id' => 93100), $user) > 0,
+			'RexelSync could not write or replay the same line: '.$rexel->error);
+	}
+	checkActivationUpgrade($powr->updateSupplierPrice(93201, 93100, 93100, 'DP-JOURNAL-CI', 90.0, $user) === 0, 'PowrSync repeated an identical write.');
+	$cron = new Cron_SupplierJournal($db);
+	for ($run = 1; $run <= 2; $run++) {
+		checkActivationUpgrade($cron->reconcile() === 0, 'Reconciliation after the connector replay failed: '.$cron->error);
+		$events = activationQuery('SELECT old_snapshot, new_snapshot FROM '.$prefix."dynamicprices_supplier_price_log
+			WHERE fk_supplier_price = 93201 AND entity = 1 AND event_type NOT IN ('baseline', 'checkpoint')
+			AND rowid > ".((int) $boundary->last_event).' ORDER BY rowid');
+		checkActivationUpgrade($db->num_rows($events) === 2, 'The same tariff must retain just two real changes after pass '.$run.'.');
+		foreach (array(array(80.0, 85.0), array(85.0, 90.0)) as $expected) {
+			$event = $db->fetch_object($events);
+			$before = DynamicPricesSupplierJournal::decodeSnapshot($event->old_snapshot);
+			$after = DynamicPricesSupplierJournal::decodeSnapshot($event->new_snapshot);
+			checkActivationUpgrade(array($before['amount'], $after['amount']) === $expected, 'The connector replay changed the actual history.');
+		}
+	}
+	$rows = activationQuery('SELECT rowid, unitprice FROM '.$prefix."product_fournisseur_price WHERE fk_product = 93100 AND fk_soc = 93100 AND entity = 1 AND ref_fourn = 'DP-JOURNAL-CI'");
+	$row = $db->fetch_object($rows);
+	checkActivationUpgrade($db->num_rows($rows) === 1 && (int) $row->rowid === 93201 && (float) $row->unitprice === 90.0,
+		'Both connectors must update the same native tariff without inserting a second line.');
+	print "PowrSync and RexelSync: same fictitious tariff, exactly two genuine changes, no duplicate after two reconciliations.\n";
 	exit;
 }
 
