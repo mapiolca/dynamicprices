@@ -1,8 +1,12 @@
 # ChangeLog DynamicsPrices
 
-## 3.1.0 — en préparation
+## 3.1.0
 
-- Notifications facultatives des variations tarifaires via NotifHub, avec quatre niveaux et des destinataires par entité. Actualiser le module, choisir un niveau puis activer la tâche dans les Travaux planifiés. Les reprises de tâche ne dupliquent pas les notifications.
+- Journal des tarifs fournisseurs pour les produits et les services. Les événements Dolibarr et le rattrapage historisent les créations, variations et suppressions de tarifs par entité.
+- Gestion du prix de vente par produit et par entité, avec verrou automatique lorsqu’un tarif PriceList applicable existe. Les trois modes de surveillance et les seuils configurables permettent de signaler les variations ou de soumettre un nouveau prix à approbation. Le prix publié reste en place jusqu’à l’approbation.
+- Récapitulatif quotidien facultatif par courriel, avec horaire, fuseau, destinataires et modèle HTML configurables. Les relances de la tâche planifiée ne renvoient pas les récapitulatifs déjà livrés.
+- Notifications facultatives via NotifHub, avec quatre niveaux et des destinataires par entité. Le journal et le récapitulatif restent disponibles sans NotifHub.
+- Actualiser DynamicPrices dans chaque entité concernée pour installer le schéma et enregistrer les menus et tâches planifiées. Configurer les droits, les seuils et les destinataires, puis activer uniquement les tâches souhaitées. Les réglages existants et les modèles personnalisés sont conservés.
 
 ## 3.0.4 — 2026-10-14
 

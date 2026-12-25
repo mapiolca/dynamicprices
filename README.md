@@ -1,6 +1,6 @@
 # DynamicsPrices
 
-Version en préparation : 3.1.0.
+Version 3.1.0.
 
 ## Présentation
 
@@ -117,7 +117,7 @@ Aucune migration SQL ni modification des permissions n'est nécessaire. Ce corre
 
 #### From a ZIP archive
 
-1. When this version is published as an installable package, download `module_dynamicsprices-3.1.0.zip`.
+1. When available, download the installable archive `module_dynamicsprices-3.1.0.zip`. For the GitHub source release, follow the Git installation steps below.
 2. Deploy it via **Home > Setup > Modules > Deploy an external module**.
 3. Enable the **DynamicsPrices** module in **Setup > Modules/Applications**.
 
@@ -166,7 +166,7 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 - [Issue 35 — lot A](docs/ISSUE_35_LOT_A_VALIDATION.md) : interrupteur Prix de vente, préférence par entité, verrou PriceList, installation et preuves de test du patch en développement. La validation par seuil reste au lot C.
 - [Issue 35 — lot B](docs/ISSUE_35_LOT_B_VALIDATION.md) : installation du journal fournisseur, rattrapage et validation.
 - [Issue 35 — lot C](docs/ISSUE_35_LOT_C_VALIDATION.md) : modes, seuils, approbation des ventes et recette.
-- [Issue 35 — surveillance tarifaire](docs/ISSUE_35_PRICE_MONITORING.md) : audit préalable, contrats core/PriceList, architecture proposée et lots de réalisation ; fonctionnalité en préparation.
+- [Issue 35 — surveillance tarifaire](docs/ISSUE_35_PRICE_MONITORING.md) : audit préalable, contrats core/PriceList, architecture proposée et lots de réalisation.
 - `docs/technical-audit-dynamic-cost.md` : audit initial.
 - `docs/ARCHITECTURE_DYNAMIC_COST.md` : architecture du prix de revient DynamicPrices.
 - `docs/MIGRATION_DYNAMIC_COST.md` : procédure de migration.
@@ -177,7 +177,7 @@ Un export Dolibarr natif `dynamicsprices_dynamic_cost` liste les coûts DynamicP
 
 Code sous GPLv3 ou ultérieure.
 
-### Récapitulatif quotidien des tarifs fournisseurs (lot D, 3.1.0 en préparation)
+### Récapitulatif quotidien des tarifs fournisseurs (lot D, 3.1.0)
 
 Actualiser le module dans chaque entité concernée pour créer le suivi des rapports, enregistrer la tâche native **Récapitulatif quotidien des tarifs** et installer le modèle de courriel natif par défaut. Le modèle public est classé sous le nom traduit du module, **Prix de vente dynamiques**. Son habillage reprend la newsletter Les Métiers du Bâtiment avec une carte fluide de 900 px maximum. Les modèles et sélections existants sont conservés.
 
@@ -189,7 +189,7 @@ L’envoi et la tâche sont désactivés à l’installation. Une fois l’envoi
 
 Le résultat et les tentatives sont visibles dans l’onglet du récapitulatif. Une livraison confirmée ne repart pas. Une erreur SMTP confirmée est éligible à une nouvelle tentative au bout de 15 minutes. Une interruption après la prise en charge d’un envoi, ou un résultat que le transport ne confirme pas, est marqué **Incertain** et n’est pas renvoyé automatiquement. Vérifier alors la trace SMTP ou la boîte de réception. Un destinataire dont le droit, le compte ou l’adresse a changé est écarté de cet envoi. Un doublon d’adresse est regroupé au moment de la préparation.
 
-### Notifications NotifHub (lot E, 3.1.0 en préparation)
+### Notifications NotifHub (lot E, 3.1.0)
 
 L’intégration utilise l’API PHP `NotifHubApi::push()` vérifiée sur NotifHub 1.2.1 (GPL v3 ou ultérieure). NotifHub est facultatif. En son absence ou lorsqu’il est désactivé dans l’entité, le journal des tarifs et le récapitulatif par courriel continuent de fonctionner.
 
