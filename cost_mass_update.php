@@ -62,7 +62,7 @@ $langs->loadLangs(array('dynamicsprices@dynamicsprices', 'products'));
 if (!isModEnabled('dynamicsprices')) {
 	accessforbidden();
 }
-if (empty($user->admin) && !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
+if (!empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
 	accessforbidden();
 }
 
@@ -127,6 +127,7 @@ function dynamicspricesCostMassBuildWhere($db, array $filters)
 function dynamicspricesCostMassFetchProducts($db, array $filters)
 {
 	$sql = "SELECT p.rowid, p.ref, p.label, p.cost_price, p.pmp, p.fk_product_type, c.dynamic_cost_price as old_dynamic_cost_price";
+	$sql .= ", EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."product_association AS pa WHERE pa.fk_product_pere = p.rowid) AS is_kit";
 	$sql .= " FROM ".MAIN_DB_PREFIX."product AS p";
 	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."dynamicprices_product_cost AS c ON c.fk_product = p.rowid AND c.entity = ".((int) $GLOBALS['conf']->entity);
 	$sql .= " WHERE ".implode(' AND ', dynamicspricesCostMassBuildWhere($db, $filters));
@@ -140,24 +141,24 @@ function dynamicspricesCostMassFetchProducts($db, array $filters)
 
 	$products = array();
 	while (is_object($obj = $db->fetch_object($resql))) {
-		$products[] = $obj;
+		$products[(int) $obj->rowid] = $obj;
 	}
 
 	return $products;
 }
 
 /**
- * Build calculation preview rows.
- *
+ * Build calculation preview rows in the selected display order.
  * @param DynamicPricesCostService $service Cost service
- * @param array<int,stdClass> $products Products
+ * @param array<int,stdClass> $products Products keyed by ID
  * @return array<int,array<string,mixed>>
  */
 function dynamicspricesCostMassBuildPreview(DynamicPricesCostService $service, array $products)
 {
+	$calculations = $service->calculateProductCosts(array_column($products, 'is_kit', 'rowid'), array('calculation_context' => 'mass_preview'));
 	$rows = array();
-	foreach ($products as $product) {
-		$calculation = $service->calculateProductCost((int) $product->rowid, array('calculation_context' => 'mass_preview'));
+	foreach ($products as $id => $product) {
+		$calculation = $calculations[$id];
 		$newCost = $calculation['dynamic_cost_price'];
 		$oldCost = $product->old_dynamic_cost_price !== null ? (float) $product->old_dynamic_cost_price : null;
 		$diff = ($newCost !== null && $oldCost !== null) ? ((float) $newCost - $oldCost) : null;
@@ -220,16 +221,16 @@ if ($action === 'export_csv') {
 }
 
 if ($action === 'confirm') {
-	if (GETPOST('token', 'alphanohtml') === '') {
+	$token = GETPOST('token', 'alphanohtml', 2);
+	if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $token === '' || !hash_equals(currentToken(), $token)) {
 		accessforbidden($langs->trans('ErrorBadToken'));
 	}
 	$products = dynamicspricesCostMassFetchProducts($db, $filters);
 	$created = 0;
 	$errors = 0;
 	$db->begin();
-	foreach ($products as $product) {
-		$calculation = $service->calculateProductCost((int) $product->rowid, array('entity' => (int) $conf->entity, 'calculation_context' => 'mass'));
-		$result = $service->saveProductCost((int) $product->rowid, $calculation, $user, array('entity' => (int) $conf->entity, 'calculation_context' => 'mass'));
+	foreach ($service->calculateProductCosts(array_column($products, 'is_kit', 'rowid'), array('calculation_context' => 'mass')) as $id => $calculation) {
+		$result = $service->saveProductCost($id, $calculation, $user, array('entity' => (int) $conf->entity, 'calculation_context' => 'mass'));
 		if ($result < 0) {
 			$errors++;
 			break;

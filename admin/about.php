@@ -69,7 +69,7 @@ llxHeader('', $title);
 
 print load_fiche_titre($title, '', 'info');
 $head = dynamicspricesAdminPrepareHead();
-print dol_get_fiche_head($head, 'about', $title, -1, 'dynamicsprices@dynamicsprices');
+print dol_get_fiche_head($head, 'about', $title, -1);
 
 print '<div class="underbanner opacitymedium">'.$langs->trans('LMDB_AboutDescription').'</div>';
 print '<br>';

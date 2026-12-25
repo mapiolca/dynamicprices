@@ -30,6 +30,11 @@ La fonctionnalité en cours doit permettre à chaque entité d'une instance Doli
 - Protéger les actions sensibles par token CSRF.
 - Terminer chaque tâche par une revue des fichiers modifiés.
 
+## Modèles de courriel natifs
+
+- Un module externe expose un seul `type_template` Dolibarr pour tous ses usages. DynamicPrices utilise `dynamicsprices`. Plusieurs modèles et sélections par usage sont possibles au sein de ce même type.
+- Dans `emailElementlist`, afficher le nom traduit du module précédé du pictogramme déclaré dans son descripteur. Reprendre ce nom dans les aides qui renvoient à la liste native des types.
+
 ## Commandes utiles
 
 Ce dépôt ne fournit pas encore de configuration de test autonome. Si PHPStan est disponible dans l'instance Dolibarr cible :

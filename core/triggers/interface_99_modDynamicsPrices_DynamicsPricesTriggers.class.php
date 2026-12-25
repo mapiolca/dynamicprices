@@ -38,11 +38,11 @@ require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
 class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 {
 	/**
-	 * Keep track of products already processed during the current request.
+	 * Guard against re-entry while a supplier change is being propagated.
 	 *
-	 * @var array<int,bool>
+	 * @var array<string,bool>
 	 */
-	private static $processedProductsInRequest = array();
+	private static $supplierRecalculationsInProgress = array();
 
 	/**
 	* Constructor
@@ -96,33 +96,40 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		require_once __DIR__.'/../../class/dynamicpricescostservice.class.php';
 		$updateFunction = getDolGlobalString('LMDB_COST_PRICE_ONLY') ? 'update_customer_prices_from_cost_price' : 'update_customer_prices_from_suppliers';
 		$buyPriceActions = array('SUPPLIER_PRODUCT_BUYPRICE_CREATE', 'SUPPLIER_PRODUCT_BUYPRICE_MODIFY', 'SUPPLIER_PRODUCT_BUYPRICE_DELETE', 'PRODUCT_BUYPRICE_CREATE', 'PRODUCT_BUYPRICE_MODIFY', 'PRODUCT_BUYPRICE_DELETE');
+		if (in_array($action, $buyPriceActions, true) && $object instanceof ProductFournisseur) {
+			$this->observeSupplierTariff($action, $object, $user, $conf);
+		}
 		if (getDolGlobalString('LMDB_SUPPLIER_BUYPRICE_ALTERED') && in_array($action, $buyPriceActions, true)) {
 			dol_include_once('/product/class/product.class.php');
 			$productId = $this->resolveProductIdFromTriggerAction($db, $action, $object);
-			if (!$this->shouldProcessProductForAction($productId)) {
-				dol_syslog(__METHOD__." - Skip duplicated recompute for product ".$productId." on action ".$action, LOG_DEBUG);
+			$key = ((int) $conf->entity).':'.$productId;
+			if ($productId <= 0 || isset(self::$supplierRecalculationsInProgress[$key])) {
 				return 0;
 			}
-			$product = new Product($db);
-			if ($productId > 0 && $product->fetch($productId) > 0) {
-				if (!in_array((int) $product->type, array(Product::TYPE_PRODUCT, Product::TYPE_SERVICE), true)) {
+			self::$supplierRecalculationsInProgress[$key] = true;
+			try {
+				$product = new Product($db);
+				if ($product->fetch($productId) > 0
+					&& !in_array((int) $product->type, array(Product::TYPE_PRODUCT, Product::TYPE_SERVICE), true)) {
 					return 0;
 				}
-			}
-			if ($productId > 0) {
-				call_user_func($updateFunction, $db, $user, $langs, $conf, $productId);
+
+				$updateFunction($db, $user, $langs, $conf, $productId);
+				$processed = array($productId => true);
 				$pendingParentKits = getDolGlobalInt('DYNAMICPRICES_COST_RECALC_KITS', 1) ? dynamicsprices_get_parent_kits($db, $productId) : array();
 				while (!empty($pendingParentKits)) {
 					$kitId = (int) array_shift($pendingParentKits);
-					if (!$this->shouldProcessProductForAction($kitId)) {
-						dol_syslog(__METHOD__." - Skip duplicated recompute for parent kit ".$kitId." after product ".$productId, LOG_DEBUG);
+					if ($kitId <= 0 || isset($processed[$kitId])) {
 						continue;
 					}
-					call_user_func($updateFunction, $db, $user, $langs, $conf, $kitId);
+					$processed[$kitId] = true;
+					$updateFunction($db, $user, $langs, $conf, $kitId);
 					foreach (dynamicsprices_get_parent_kits($db, $kitId) as $parentKitId) {
 						$pendingParentKits[] = (int) $parentKitId;
 					}
 				}
+			} finally {
+				unset(self::$supplierRecalculationsInProgress[$key]);
 			}
 		}
 
@@ -372,26 +379,6 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 	}
 
 	/**
-	 * Ensure a product is recalculated only once per request for trigger actions.
-	 *
-	 * @param int    $productId Product id
-	 * @return bool
-	 */
-	private function shouldProcessProductForAction($productId)
-	{
-		if ($productId <= 0) {
-			return false;
-		}
-
-		if (!isset(self::$processedProductsInRequest[$productId])) {
-			self::$processedProductsInRequest[$productId] = true;
-			return true;
-		}
-
-		return false;
-	}
-
-	/**
 	 * Apply DynamicPrices cost to supported commercial line triggers.
 	 *
 	 * @param DoliDB $db Database handler
@@ -499,6 +486,35 @@ class InterfaceDynamicsPricesTriggers extends DolibarrTriggers
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Observe a native purchase event without publishing prices or affecting the purchase result.
+	 */
+	private function observeSupplierTariff(string $action, ProductFournisseur $object, User $user, Conf $conf): void
+	{
+		// remove_product_fournisseur_price() receives the tariff ID as a method
+		// parameter and does not pass it to the trigger. A reused object can even
+		// carry another tariff ID. Reconcile the confirmed disappearance instead.
+		if (str_ends_with($action, '_DELETE')) {
+			return;
+		}
+		$priceId = (int) $object->product_fourn_price_id;
+		if ($priceId <= 0 || (int) $object->id <= 0) {
+			return;
+		}
+		require_once __DIR__.'/../../class/dynamicpricessupplierjournal.class.php';
+		$journal = new DynamicPricesSupplierJournal($this->db);
+		$operation = str_ends_with($action, '_CREATE') ? 'create' : 'modify';
+		$origin = class_exists('DolibarrApiAccess', false) && DolibarrApiAccess::$user === $user ? 'api' : 'dolibarr';
+		try {
+			$result = $journal->observe((int) $conf->entity, $priceId, $operation, (int) $user->id, (int) $object->id, $origin);
+			if ($result < 0) {
+				dol_syslog(__METHOD__.' '.$journal->error.' tariff='.$priceId, LOG_ERR);
+			}
+		} catch (Throwable $e) {
+			dol_syslog(__METHOD__.' observation_exception tariff='.$priceId, LOG_ERR);
+		}
 	}
 
 	/**

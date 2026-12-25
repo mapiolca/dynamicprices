@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/35-price-monitoring" ]
 
 permissions:
   contents: read
@@ -35,8 +35,194 @@ jobs:
     - name: Supplier price submission regressions
       run: php test/supplier_price_submission_test.php
 
+    - name: Selling price monitoring and approval
+      run: php test/sales_management_test.php
+
     # Add a test script to composer.json, for instance: "test": "vendor/bin/phpunit"
     # Docs: https://getcomposer.org/doc/articles/scripts.md
 
     # - name: Run test suite
     #   run: composer run-script test
+
+  sales-native-hooks:
+    name: Sales hooks (Dolibarr ${{ matrix.dolibarr }}, PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dolibarr: '20.0.0'
+            ref: 697bf01970740a3339cd99cf055b4428fc5e051c
+            php: '8.0'
+          - dolibarr: '21.0.0'
+            ref: fd970b582a4d8c5779a2958a4e9f4fce225cf085
+            php: '8.2'
+          - dolibarr: '22.0.0'
+            ref: 49b9a6d19f3deb6d410c0e9b3310e95be4ea7710
+            php: '8.2'
+          - dolibarr: '23.0.0'
+            ref: 57a1f05d490a7a80944a8232e9c613e6556d2704
+            php: '8.3'
+          - dolibarr: '24.0.0'
+            ref: 769c7db907099643558e77d7002c109cfda919e5
+            php: '8.3'
+          - dolibarr: '25.0.0-alpha'
+            ref: c8bab280b3c97ebb9cee53198abbd6a63d39c45d
+            php: '8.4'
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: shivammathur/setup-php@bf6b4fbd49ca58e4608c9c89fba0b8d90bd2a39f # 2.35.5
+      with:
+        php-version: ${{ matrix.php }}
+        coverage: none
+    - uses: actions/checkout@v4
+      with:
+        repository: Dolibarr/dolibarr
+        ref: ${{ matrix.ref }}
+        path: dolibarr-hooks
+        sparse-checkout: htdocs/core/class
+        persist-credentials: false
+    - name: Selling price monitoring with the native HookManager
+      run: python3 test/sales_management_native_matrix.py dolibarr-hooks --refs HEAD
+
+  supplier-price-journal:
+    runs-on: ubuntu-latest
+
+    services:
+      mailpit:
+        image: axllent/mailpit:v1.21.8
+        ports:
+          - 1025/tcp
+          - 8025/tcp
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: dynamicprices_test
+          MARIADB_USER: journal_test
+          MARIADB_PASSWORD: journal_test
+          MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/checkout@v4
+      with:
+        repository: Dolibarr/dolibarr
+        ref: 769c7db907099643558e77d7002c109cfda919e5
+        path: dolibarr-test
+        sparse-checkout: htdocs
+
+    - uses: actions/checkout@v4
+      with:
+        ref: ef65ebc052595361cf70191cfa27d89001621b06
+        path: dynamicprices-3.0.4
+        persist-credentials: false
+
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/pricelist
+        ref: 7bc49bba7f04fd331447ea93323def9d10e4cdc7
+        path: pricelist-test
+        persist-credentials: false
+
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/rexelsync
+        ref: dc5da68e3f7c6618c82b4221e70b50bf52b9c824
+        path: rexelsync-test
+        persist-credentials: false
+
+    - uses: actions/checkout@v4
+      with:
+        repository: mapiolca/powrsync
+        ref: 2457c1d0aeb48b0eac70b7a55c91032a9f9f46f5
+        path: powrsync-test
+        persist-credentials: false
+
+    - name: Supplier journal integration on MariaDB
+      env:
+        SUPPLIER_JOURNAL_TEST_CORE: dolibarr-test/htdocs
+        SUPPLIER_JOURNAL_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mariadb.ports[3306] }};dbname=dynamicprices_test
+        SUPPLIER_JOURNAL_TEST_USER: journal_test
+        SUPPLIER_JOURNAL_TEST_PASSWORD: journal_test
+      run: |
+        php test/module_schema_upgrade_test.php dynamicprices-3.0.4/sql
+        php test/supplier_price_journal_test.php
+        php test/daily_digest_test.php
+        php test/notifhub_test.php
+
+        export DYNAMICPRICES_RECIPE_DB_PORT="${{ job.services.mariadb.ports[3306] }}"
+        export DYNAMICPRICES_RECIPE_DATA="$RUNNER_TEMP/dynamicprices-documents"
+        install_root="$PWD/dolibarr-test/htdocs"
+        mkdir -p "$DYNAMICPRICES_RECIPE_DATA" "$install_root/custom"
+        cat > "$install_root/conf/conf.php" <<'PHP'
+        <?php
+        $dolibarr_main_url_root = 'http://127.0.0.1:8123';
+        $dolibarr_main_document_root = dirname(__DIR__);
+        $dolibarr_main_data_root = getenv('DYNAMICPRICES_RECIPE_DATA');
+        $dolibarr_main_db_host = '127.0.0.1';
+        $dolibarr_main_db_port = getenv('DYNAMICPRICES_RECIPE_DB_PORT');
+        $dolibarr_main_db_type = 'mysqli';
+        $dolibarr_main_db_name = 'dynamicprices_test';
+        $dolibarr_main_db_user = getenv('SUPPLIER_JOURNAL_TEST_USER');
+        $dolibarr_main_db_pass = getenv('SUPPLIER_JOURNAL_TEST_PASSWORD');
+        $dolibarr_main_db_prefix = 'llx_';
+        $dolibarr_main_db_character_set = 'utf8mb4';
+        $dolibarr_main_db_collation = 'utf8mb4_unicode_ci';
+        $dolibarr_main_authentication = 'dolibarr';
+        $dolibarr_main_prod = 0;
+        PHP
+        if ! (cd "$install_root/install" && php step2.php set en_US > "$RUNNER_TEMP/dynamicprices-install.html"); then
+          grep -oiE '<span class="error">[^<]*|Failed to (connect|select)[^<]*|Parameter action=set not defined|Unknown option[^<]*' "$RUNNER_TEMP/dynamicprices-install.html" || true
+          exit 1
+        fi
+        (cd "$install_root/install" && php step5.php "" "" en_US set fixture-bootstrap 'Dolibarr-CI-install-fixture!' 'Dolibarr-CI-install-fixture!' 1 > "$RUNNER_TEMP/dynamicprices-install-final.html")
+        ln -s "$PWD/dynamicprices-3.0.4" "$install_root/custom/dynamicsprices"
+        php test/module_activation_upgrade_test.php seed
+        unlink "$install_root/custom/dynamicsprices"
+        mkdir "$install_root/custom/dynamicsprices"
+        git archive HEAD | tar -xf - -C "$install_root/custom/dynamicsprices"
+        php test/module_activation_upgrade_test.php upgrade
+        ln -s "$PWD/pricelist-test" "$install_root/custom/pricelist"
+        php test/module_activation_upgrade_test.php cron
+        php test/module_activation_upgrade_test.php mass-seed
+        php -S 127.0.0.1:8123 -t "$install_root" > "$RUNNER_TEMP/dynamicprices-server.log" 2>&1 &
+        server_pid=$!
+        trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+        curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8123/index.php >/dev/null
+        if ! python3 test/dolibarr_mass_update_http.py; then
+          tail -40 "$RUNNER_TEMP/dynamicprices-server.log"
+          exit 1
+        fi
+        php test/module_activation_upgrade_test.php api-mass
+        ln -s "$PWD/rexelsync-test" "$install_root/custom/rexelsync"
+        export DYNAMICPRICES_RECIPE_API_KEY="$(openssl rand -hex 20)"
+        php test/module_activation_upgrade_test.php supplier-seed
+        if ! python3 test/dolibarr_mass_update_http.py supplier; then
+          tail -30 "$RUNNER_TEMP/dynamicprices-server.log"
+          exit 1
+        fi
+        php test/module_activation_upgrade_test.php supplier-verify
+        ln -s "$PWD/powrsync-test" "$install_root/custom/powrsync"
+        php test/module_activation_upgrade_test.php connector-replay
+
+        export DYNAMICPRICES_RECIPE_SMTP_PORT="${{ job.services.mailpit.ports[1025] }}"
+        mailpit="http://127.0.0.1:${{ job.services.mailpit.ports[8025] }}"
+        curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$mailpit/api/v1/messages" >/dev/null
+        if ! php test/module_activation_upgrade_test.php digest-smtp; then
+          curl -fsS "$mailpit/api/v1/messages" | jq '{total}'
+          exit 1
+        fi
+        curl -fsS "$mailpit/api/v1/messages" | jq -e '
+          .total == 1 and (.messages | length) == 1
+          and (.messages[0].To | map(.Address)) == ["digest-recipient@example.test"]
+          and (.messages[0].Subject | length) > 0
+        '

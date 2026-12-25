@@ -213,7 +213,7 @@ $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?search_keyword=dynamics
 print load_fiche_titre($langs->trans('DynamicPricesMigrationTitle'), $linkback, 'margin');
 
 $head = dynamicspricesAdminPrepareHead();
-print dol_get_fiche_head($head, 'migration', $langs->trans('DynamicsPricesSetup'), -1, 'dynamicsprices@dynamicsprices');
+print dol_get_fiche_head($head, 'migration', $langs->trans('DynamicsPricesSetup'), -1);
 
 print '<p class="opacitymedium">'.$langs->trans('DynamicPricesMigrationIntro').'</p>';
 
