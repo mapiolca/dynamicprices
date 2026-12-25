@@ -24,6 +24,8 @@ class Cron_DynamicsPrices
 {
 	/** @var DoliDB */
 	public $db;
+	/** @var int Entity assigned by the native scheduler */
+	public $entity = 0;
 	/** @var string */
 	public $error = '';
 	/** @var string */
@@ -45,7 +47,8 @@ class Cron_DynamicsPrices
 		if (!isModEnabled('dynamicsprices')) {
 			return 0;
 		}
-		if (!empty($user->socid) || !$user->hasRight('dynamicsprices', 'cost', 'massupdate')) {
+		if ((int) $conf->entity <= 0 || ($this->entity > 0 && (int) $this->entity !== (int) $conf->entity)
+			|| empty($user->id) || !empty($user->socid)) {
 			$this->error = $langs->trans('NotEnoughPermissions');
 			return 1;
 		}
@@ -55,10 +58,11 @@ class Cron_DynamicsPrices
 		}
 		try {
 			require_once __DIR__.'/../lib/dynamicsprices.lib.php';
+			// Only the native job entry point selects scheduled execution.
 			if (getDolGlobalString('LMDB_COST_PRICE_ONLY')) {
-				$result = update_customer_prices_from_cost_price($this->db, $user, $langs, $conf);
+				$result = update_customer_prices_from_cost_price($this->db, $user, $langs, $conf, 0, true);
 			} else {
-				$result = update_customer_prices_from_suppliers($this->db, $user, $langs, $conf);
+				$result = update_customer_prices_from_suppliers($this->db, $user, $langs, $conf, 0, true);
 			}
 			if ($result < 0 || $this->db->commit() <= 0) {
 				throw new RuntimeException($langs->trans('DynamicPricesSalesSaveFailed'));
